@@ -134,6 +134,13 @@ SECTIONS = (
         ),
     ),
     Section(
+        "Work For Me speed pass",
+        "The same speed bench on the Work For Me code, one run per step of the speed pass. The planner, speech to "
+        "text and decider are the same stand-ins as above, so a change that only makes real model calls faster "
+        "(prompt caching, thinking off) shows no difference here.",
+        (Step("wfm-speed-baseline", "Baseline", "Work For Me before the speed pass."),),
+    ),
+    Section(
         "End of speech",
         "Only the energy endpoint (the hands-free path), no brain: every fixture recording plus two harder cases, "
         "fed in the app's chunk size with seeded room noise and a tail of silence. `pause` has a pause inside the "

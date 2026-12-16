@@ -192,6 +192,24 @@ The busy-screen code after the change, without the banner.
 - `search` frames to model per run: 4.0 before, 4.0 now.
 - `search` done p50: 3044 ms before, 3052 ms now.
 
+## Work For Me speed pass
+
+The same speed bench on the Work For Me code, one run per step of the speed pass. The planner, speech to text and decider are the same stand-ins as above, so a change that only makes real model calls faster (prompt caching, thinking off) shows no difference here.
+
+### Baseline
+
+Work For Me before the speed pass.
+
+`.venv/bin/python scripts/bench_speed.py`: 30 runs per scenario, seed 1; speech to text 300 ms, model 1200 ms to first token, safety decision 400 ms, jitter ±15%; the simulated app acknowledges in 20 ms, sends a frame 150 ms after a change and its element table 100 ms after each frame. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-speed-baseline.json`](benchmarks/wfm-speed-baseline.json).
+
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | 521 / 522 | 824 / 865 | 2032 / 2229 | 2054 / 2250 | - | 3036 / 3232 | 1.0 | 4.0 | 30/30 |
+| answer | 521 / 522 | 823 / 860 | - | - | 2104 / 2195 | 2550 / 2641 | 1.0 | 2.0 | 30/30 |
+| scroll | 541 / 542 | 852 / 889 | 852 / 889 | 873 / 910 | - | 874 / 911 | 0.0 | 0.0 | 30/30 |
+| find | 501 / 501 | 816 / 848 | - | 2084 / 2224 | - | 3988 / 4128 | 1.0 | 3.0 | 30/30 |
+| click | 501 / 502 | 804 / 838 | 2024 / 2207 | 2447 / 2629 | - | 2979 / 3189 | 1.0 | 4.0 | 30/30 |
+
 ## End of speech
 
 Only the energy endpoint (the hands-free path), no brain: every fixture recording plus two harder cases, fed in the app's chunk size with seeded room noise and a tail of silence. `pause` has a pause inside the request, `trailing` has words after a pause at the end, `scroll+fan` is followed by steady fan noise and `scroll+cough` by a cough. Cut off early counts runs that ended before the speech did; no end counts runs still listening when the tail ran out.
