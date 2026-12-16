@@ -17,6 +17,7 @@ from ..elements import _clean_text
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..tasks.routines import Recording
+from ..tasks.teach import TeachRecorder
 
 
 def target(cmd, frame):
@@ -368,6 +369,7 @@ def client_to_session(at, frame):
 
 class SessionBrain(Brain):
     recording: Recording | None = None
+    teaching: TeachRecorder | None = None  # teach mode: the user task's steps, with variables
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
@@ -500,12 +502,14 @@ class SessionBrain(Brain):
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
             self._recoveries = 0
-            if self.recording is not None and timing.extra.get("verdict") in ("allow", "confirm"):
+            recorders = [r for r in (self.recording, self.teaching) if r is not None]
+            if recorders and timing.extra.get("verdict") in ("allow", "confirm"):
                 hit = None
                 if cmd.verb in COORD_VERBS:
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
-                self.recording.acknowledge(cmd, hit)
+                for r in recorders:
+                    r.acknowledge(cmd, hit)
 
     async def report(self, timing):
         c = timing.clocks()

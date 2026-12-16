@@ -154,6 +154,12 @@ final class FakeInputs: AudioInputListing {
         // Never over the brain's MAX_MEMORY_CHARS, counted in scalars.
         s.setMemory(String(repeating: "👨‍👩‍👧‍👦", count: 400))
         #expect(sent.last?.data["text"]?.string?.unicodeScalars.count == WireLimits.memoryChars)
+        // The Memory switch travels with it; without one the field is left out.
+        #expect(sent.last?.data["enabled"] == nil)
+        s.setMemory("", enabled: false)
+        #expect(sent.last?.data["enabled"]?.bool == false)
+        s.setMemory("", enabled: true)
+        #expect(sent.last?.data["enabled"]?.bool == true)
     }
 
     @Test func launchAtLoginIsOffUntilTurnedOn() {

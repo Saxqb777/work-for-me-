@@ -277,6 +277,9 @@ pub struct AxResult {
 #[serde(deny_unknown_fields)]
 pub struct MemorySet {
     pub text: String,
+    /// The app's Memory switch; None from older clients (on while text is not empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
