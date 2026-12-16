@@ -213,6 +213,9 @@ def test_cli_json_lists_turns_off_and_on(cli):
     got = json.loads(out)
     assert code == 0 and got["ok"] and got["error"] is None and got["enabled"] is True
     assert {p["id"] for p in got["packs"]} == {p.id for p in skills.builtin()}
+    # The shape SkillPacks.Answer (app/Sources/WorkForMeCore/SkillPacks.swift) decodes.
+    assert set(got) == {"ok", "error", "packs", "enabled"}
+    assert all(set(p) == {"id", "name", "apps", "web", "enabled"} for p in got["packs"])
     code, out, _ = cli("--json", "disable", "gmail")
     got = json.loads(out)
     assert code == 0 and {p["id"]: p["enabled"] for p in got["packs"]}["gmail"] is False
