@@ -745,6 +745,10 @@ public final class ClientSession {
                             focusAfterCmd: lastFocusAfter)
         s.frames_held = framesHeld?.why.rawValue
         s.frames_held_since = framesHeld?.since
+        // Whether the user typed, clicked or moved the mouse in the last few
+        // seconds: the HID idle time only, never what was pressed. The brain
+        // starts no scheduled task while it is true or soon after.
+        s.user_input = Self.userInputRecently()
         // Only on change, and the pointer only coarsely, to keep traffic low.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
@@ -756,6 +760,15 @@ public final class ClientSession {
             data = .object(o)
         }
         connection.send(Envelope(type: EventType.clientState, session: sessionID, ts: clock.now(), data: data))
+    }
+
+    static let userInputWindow: Double = 5
+
+    /// True when any key, click or mouse move happened in the last few
+    /// seconds (kCGAnyInputEventType). Needs no permission.
+    static func userInputRecently() -> Bool {
+        guard let any = CGEventType(rawValue: ~0) else { return false }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < userInputWindow
     }
 
     // MARK: - Incoming

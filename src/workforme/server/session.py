@@ -703,6 +703,7 @@ class Session:
                 # never half of it.
                 self.note_frames_held(d.get("frames_held"))
                 self.state.pop("ax_focus", None)
+                self.state.pop("user_input", None)  # absent: the client cannot tell
                 self.state.update(d)
                 self.state_t = time.monotonic()
                 if "drive_consent" in d:

@@ -174,6 +174,10 @@ pub struct ClientState {
     pub frames_held: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames_held_since: Option<f64>,
+    /// True while the user typed, clicked or moved the mouse in the last few
+    /// seconds; absent when the client cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_input: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

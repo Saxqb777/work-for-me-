@@ -7,6 +7,7 @@ user profile's ACLs, and every request must carry that token.
 """
 
 import asyncio
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -258,4 +259,23 @@ async def serve(host, port, cfg):
         else:
             control = await asyncio.start_unix_server(hub.control, path)
         async with control:
-            await asyncio.Future()
+            async with background(hub, cfg):
+                await asyncio.Future()
+
+
+@contextlib.asynccontextmanager
+async def background(hub, cfg):
+    """The optional features that live beside the sessions: scheduled tasks
+    (schedules.json) and the phone remote (phone.json). Both are off until the
+    owner turns them on; their loops read the files and never stop the brain."""
+    from .scheduler import Scheduler
+    from ..schedules import Schedules
+
+    hub.scheduler = Scheduler(hub, Schedules.in_data_dir(cfg.data_dir))
+    tasks = [asyncio.create_task(hub.scheduler.run(), name="scheduler")]
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

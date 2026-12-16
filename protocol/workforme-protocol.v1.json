@@ -292,9 +292,10 @@
                      "description": "The focused element of the target app (the frontmost app without a target): what Space or Return would press. title is its name (title, description, placeholder, help, else its nearest named ancestor); context is the title and text of the dialog around it. Never a value.",
                      "properties": {"role": {"type": "string"}, "title": {"type": "string"}, "context": {"type": "string"}, "after_cmd": {"type": "string", "description": "cmd_id of the last command the client had run when it read this focus; the brain ignores a focus read that a later focus-moving command may have made stale."}}},
         "frames_held": {"type": "string", "maxLength": 200, "description": "Present while the client has held every frame for about 2 s because it cannot hide a password field or has no Accessibility access: the reason. The brain starts no turn and Live acts on nothing until it is gone and a newer frame arrives."},
-        "frames_held_since": {"type": "number", "description": "Session clock time the hold began."}
+        "frames_held_since": {"type": "number", "description": "Session clock time the hold began."},
+        "user_input": {"type": "boolean", "description": "True while the user pressed a key, clicked or moved the mouse in the last few seconds (macOS: the HID idle time, no content). Sent on change like the rest. The brain starts no scheduled task while it is true, nor for a while after it turns false. Absent: the client cannot tell."}
       },
-      "examples": [{"held": [], "frontmost_app": null, "pointer": {"x": 600, "y": 400}}]
+      "examples": [{"held": [], "frontmost_app": null, "pointer": {"x": 600, "y": 400}}, {"held": [], "frontmost_app": null, "pointer": {"x": 600, "y": 400}, "user_input": true}]
     },
     "FrameMeta": {
       "x-events": ["media.frame.meta"], "x-direction": "client-to-brain", "x-swift": "FrameMeta",

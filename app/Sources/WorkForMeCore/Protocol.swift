@@ -427,6 +427,10 @@ public struct ClientState: Codable, Equatable, Sendable {
     /// or no Accessibility access): the reason, and since when (session clock).
     public var frames_held: String? = nil
     public var frames_held_since: Double? = nil
+    /// True while the user pressed a key, clicked or moved the mouse in the
+    /// last few seconds (HID idle time, no content): the brain starts no
+    /// scheduled task then. Nil when the client cannot tell.
+    public var user_input: Bool? = nil
     public init(held: [String], frontmostApp: String?, pointerX: Double, pointerY: Double, axFocus: (role: String, title: String)? = nil,
                 focusContext: String? = nil, focusAfterCmd: String? = nil) {
         self.held = held

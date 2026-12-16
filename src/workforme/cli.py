@@ -1384,6 +1384,9 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+    from .feature_cli import add_parsers as add_feature_parsers
+
+    add_feature_parsers(sub)  # schedules, phone
     return p
 
 
