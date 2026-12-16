@@ -103,6 +103,27 @@ public final class BuddyModel: ObservableObject {
         didSet {}
     }
 
+    /// The ink circle: drawn around the spot an action is about to land on,
+    /// once the companion arrives (`start`), and faded out after the click
+    /// (`landed`). The one signature animation.
+    public struct Mark: Equatable {
+        public let point: CGPoint
+        public let start: Double
+        public var landed: Double?
+    }
+    @Published public private(set) var mark: Mark?
+
+    /// Circle `target` once the current flight lands. A line that already has
+    /// its circle (the gate's preview, then the line itself) keeps it.
+    func markTarget(_ target: CGPoint) {
+        if let m = mark, m.landed == nil {
+            let dx = m.point.x - target.x, dy = m.point.y - target.y
+            if dx * dx + dy * dy < 16 { return }
+        }
+        let arrive = flight.map { $0.startTime + $0.duration } ?? Self.now
+        mark = Mark(point: target, start: arrive, landed: nil)
+    }
+
     public var followPointer = true
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
@@ -218,6 +239,7 @@ public final class BuddyModel: ObservableObject {
         fly(to: target)
         flightRipples = false
         previewing = true
+        markTarget(target)
     }
 
     /// The previewed line will not run (blocked, declined, timed out, stopped,
@@ -226,6 +248,7 @@ public final class BuddyModel: ObservableObject {
     public func cancelPreview(pointer: CGPoint = Displays.pointer) {
         guard previewing else { return }
         previewing = false
+        mark = nil
         holdUntil = nil
         let home = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
         var p = pose
@@ -252,10 +275,12 @@ public final class BuddyModel: ObservableObject {
             pose.tip = target
             flight = nil
             if let then { landing.append((t + 0.15, then)) }
+            if then != nil { markTarget(target) }
             return
         }
         flight = Flight.plan(from: pose.tip, to: target, at: t)
         if let then, let f = flight { landing.append((f.startTime + f.duration + 0.05, then)) }
+        if then != nil { markTarget(target) }
     }
 
     /// Ink: fly to the start of `points`, then move along them for `duration`
@@ -281,7 +306,13 @@ public final class BuddyModel: ObservableObject {
         }
     }
 
-    public func clickRipple(at p: CGPoint) { ripple = (p, Self.now) }
+    public func clickRipple(at p: CGPoint) {
+        ripple = (p, Self.now)
+        if var m = mark, m.landed == nil {
+            m.landed = Self.now
+            mark = m
+        }
+    }
 
     // MARK: - Frame step
 
@@ -350,6 +381,10 @@ public final class BuddyModel: ObservableObject {
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
         if let r = ripple, t - r.time > 0.6 { ripple = nil }
+        if let m = mark {
+            if let l = m.landed, t - l > InkMark.fadeSeconds { mark = nil }
+            else if m.landed == nil, t - m.start > 10 { mark = nil }  // nothing came of it
+        }
         if let b = burstStart, t - b > 0.7 { burstStart = nil }
         pose = p
     }

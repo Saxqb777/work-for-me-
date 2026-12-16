@@ -145,7 +145,7 @@ struct PopoverView: View {
     var header: some View {
         HStack(spacing: 8) {
             DropMark(size: 16)
-            Text("WorkForMe").font(T.headline).foregroundStyle(P.ink)
+            Text("Work For Me").font(T.headline).foregroundStyle(P.ink)
             Spacer()
             HStack(spacing: 5) {
                 Circle().fill(statusText.1).frame(width: 6, height: 6)
@@ -278,58 +278,68 @@ struct PopoverView: View {
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
     }
 
+    /// The running task as a work ticket: what you asked on top, then each
+    /// step typed on its own line. The step it is on sits on canary copy, a
+    /// step that needs you on pink copy, finished steps get an ink tick.
     func now(_ t: TaskRecord) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(text: "Now")
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(1)
-                        Spacer()
-                        Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
-                        Button { state.stop() } label: {
-                            HStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 1.5).fill(P.cutaway).frame(width: 7, height: 7)
-                                Text("Stop").font(T.label).foregroundStyle(P.ink)
-                            }
-                            .padding(.horizontal, 7).frame(height: 22)
-                            .background(Capsule().fill(P.surface))
-                            .overlay(Capsule().stroke(P.hairlineStrong, lineWidth: 0.5))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Stop task")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("WORK ORDER").font(T.formLabel).tracking(0.8).foregroundStyle(P.ink3)
+                    Spacer()
+                    Text(elapsed(t.duration)).font(T.ticket.monospacedDigit()).foregroundStyle(P.ink2)
+                }
+                .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+                HStack(alignment: .top, spacing: 8) {
+                    Text(t.title).font(T.headline).foregroundStyle(P.ink).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { state.stop() } label: {
+                        Text("Stop").font(T.label).foregroundStyle(P.cutaway)
+                            .padding(.horizontal, 8).frame(height: 22)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(P.cutaway.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(P.cutaway.opacity(0.35), lineWidth: 0.75))
+                            .contentShape(Rectangle())
                     }
-                    .padding(.bottom, 8)
-                    ZStack(alignment: .topLeading) {
-                        Rectangle().fill(P.hairlineStrong).frame(width: 1).padding(.leading, 7.5).padding(.vertical, 8)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(t.steps) { s in
-                                stepRow(s, time: ctx.date.timeIntervalSinceReferenceDate)
-                                    .transition(.move(edge: .top).combined(with: .opacity))
-                            }
-                        }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop task")
+                }
+                .padding(.horizontal, 10).padding(.bottom, 8)
+                TearLine().stroke(P.hairlineStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(t.steps) { s in
+                        stepRow(s, time: ctx.date.timeIntervalSinceReferenceDate)
+                            .transition(.opacity)
                     }
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-                .animation(Theme.Motion.soft, value: t.steps)
+                .padding(6)
             }
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(P.surface))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).stroke(P.hairlineStrong, lineWidth: 0.75))
+            .animation(Theme.Motion.soft, value: t.steps)
         }
     }
 
     func stepRow(_ s: Step, time: Double) -> some View {
-        HStack(spacing: 8) {
-            StepGlyph(status: s.status, time: time).background(Circle().fill(P.surfaceSunken))
-            Text(s.text).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
-                .foregroundStyle(s.status == .todo ? P.ink3 : P.ink).lineLimit(1)
+        let onCopy = s.status == .active || s.status == .waiting
+        return HStack(spacing: 8) {
+            StepGlyph(status: s.status, time: time)
+            Text(s.text).font(onCopy ? T.ticketStrong : T.ticket)
+                .foregroundStyle(onCopy ? P.onCopy : s.status == .todo ? P.ink3 : P.ink).lineLimit(1)
             Spacer()
             if s.status == .waiting {
-                Text("in \(state.countdown) s").font(T.mono).foregroundStyle(P.hold)
+                Text("needs your OK · \(state.countdown) s").font(T.caption.monospacedDigit()).foregroundStyle(P.onCopy2)
             } else if s.totalMs > 0 {
-                Text(String(format: "%.1f s", s.totalMs / 1000)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                Text(String(format: "%.1f s", s.totalMs / 1000)).font(T.ticket.monospacedDigit()).foregroundStyle(P.ink3)
             }
         }
-        .frame(height: 24)
+        .padding(.horizontal, 6)
+        .frame(height: 26)
+        .background {
+            if onCopy {
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(s.status == .waiting ? P.pinkCopy : P.canary)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(s.status.rawValue), \(String(format: "%.1f", s.totalMs / 1000)) seconds")
     }
@@ -338,14 +348,14 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader(text: "Recent", trailing: AnyView(Button("See all", action: openHistory).buttonStyle(LinkButton())))
             if state.recent.isEmpty {
-                Text("Nothing yet. Ask for something above.").font(T.callout).foregroundStyle(P.ink2).frame(height: 26)
+                Text("No jobs yet. Ask for one above.").font(T.callout).foregroundStyle(P.ink2).frame(height: 26)
             }
             ForEach(state.recent) { t in
                 HStack(spacing: 8) {
                     StepGlyph(status: t.landed ? .done : .failed)
                     Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+                    Text(formatDuration(t.duration)).font(T.ticket.monospacedDigit()).foregroundStyle(P.ink3)
                     Text(ago(t.started)).font(T.caption).foregroundStyle(P.ink3).frame(width: 34, alignment: .trailing)
                 }
                 .frame(height: 26)

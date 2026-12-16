@@ -199,7 +199,7 @@ struct OnboardingView: View {
     /// filled; finished ones carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 12) {
-            Text("WorkForMe").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
+            Text("Work For Me").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
                 .accessibilityHidden(true)
             Spacer()
             HStack(spacing: 2) {

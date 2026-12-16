@@ -64,6 +64,9 @@ make_app() {
   cp "$plist" "$app/Contents/Info.plist"
   if [ -n "$icon" ]; then
     cp "$icon" "$app/Contents/Resources/$(basename "$icon")"
+    # The ticket typeface (Courier Prime, SIL OFL 1.1) ships with the app.
+    mkdir -p "$app/Contents/Resources/Fonts"
+    cp Resources/Fonts/*.ttf Resources/Fonts/OFL.txt "$app/Contents/Resources/Fonts/"
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
   if [ -n "$SIGN_ID" ]; then

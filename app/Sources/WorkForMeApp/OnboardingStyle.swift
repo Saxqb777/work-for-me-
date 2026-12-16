@@ -8,22 +8,22 @@ import SwiftUI
 enum OB {
     struct Pair: Equatable { let light: UInt32, dark: UInt32 }
 
-    // Text and surfaces
-    static let inkHex = Pair(light: 0x15171C, dark: 0xF3F4F7)
-    static let ink2Hex = Pair(light: 0x50555F, dark: 0xB4B9C4)
-    static let surfaceHex = Pair(light: 0xFFFFFF, dark: 0x17191F)
-    static let cardHex = Pair(light: 0xF6F7F9, dark: 0x22252D)
-    static let cardOnHex = Pair(light: 0xFFF3EE, dark: 0x3A2620)
-    /// Buttons and the selected border. White text on it passes AA in both modes.
-    static let actionHex = Pair(light: 0xC93C12, dark: 0xC93C12)
+    // Text and surfaces: paper, ballpoint ink, carbon copy.
+    static let inkHex = Pair(light: 0x1C2030, dark: 0xECEEF4)
+    static let ink2Hex = Pair(light: 0x50566A, dark: 0xA7ADBF)
+    static let surfaceHex = Pair(light: 0xF7F8F9, dark: 0x151A2E)
+    static let cardHex = Pair(light: 0xECEEF1, dark: 0x1E2440)
+    static let cardOnHex = Pair(light: 0xE3E8F8, dark: 0x24305C)
+    /// Buttons and the selected border (ballpoint). White text on it passes AA in both modes.
+    static let actionHex = Pair(light: 0x2140B8, dark: 0x4A66DA)
     static let actionTextHex = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
     /// Accent text (links, "Selected"): on surface and card.
-    static let accentTextHex = Pair(light: 0xB33A10, dark: 0xFF9A78)
+    static let accentTextHex = Pair(light: 0x2140B8, dark: 0x9DB0F7)
     /// Granted.
-    static let okHex = Pair(light: 0x137A50, dark: 0x4FD39A)
-    static let lineHex = Pair(light: 0xD5D8DE, dark: 0x3A3E48)
-    /// Hero text on the sky band.
-    static let heroInkHex = Pair(light: 0x15171C, dark: 0xFFFFFF)
+    static let okHex = Pair(light: 0x1F3AA8, dark: 0x8FA3F3)
+    static let lineHex = Pair(light: 0xD3D7DE, dark: 0x2E3550)
+    /// Hero text on the top band.
+    static let heroInkHex = Pair(light: 0x1C2030, dark: 0xFFFFFF)
 
     static func color(_ p: Pair) -> Color {
         Color(nsColor: NSColor(name: nil) { app in
@@ -55,14 +55,13 @@ enum OB {
         ("button text", actionTextHex, actionHex),
     ]
 
-    /// The sky band: day in light mode, dusk in dark mode. Hero text sits on
-    /// its lightest (light) or darkest (dark) stop; both are checked.
-    static let skyLight: [UInt32] = [0xA9C6F2, 0xD3DCEF, 0xF8D9C2, 0xF6BE9E]
-    static let skyDark: [UInt32] = [0x121A33, 0x1E2747, 0x3B2E4A, 0x5A3542]
+    /// The top band: flat sunken paper, no gradient. Kept as a list so the
+    /// contrast test can check the hero text on every stop.
+    static let skyLight: [UInt32] = [0xECEEF1]
+    static let skyDark: [UInt32] = [0x0F1324]
 
-    static func sky(_ scheme: ColorScheme) -> LinearGradient {
-        LinearGradient(colors: (scheme == .dark ? skyDark : skyLight).map { Color(nsColor: NSColor(hex: $0)) },
-                       startPoint: .top, endPoint: .bottom)
+    static func sky(_ scheme: ColorScheme) -> Color {
+        Color(nsColor: NSColor(hex: scheme == .dark ? skyDark[0] : skyLight[0]))
     }
 
     // MARK: - WCAG
@@ -125,9 +124,9 @@ struct OBPrimaryButton: ButtonStyle {
             .foregroundStyle(OB.actionText)
             .padding(.horizontal, 20)
             .frame(minHeight: 38)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.action))
+            .background(RoundedRectangle(cornerRadius: 6).fill(OB.action))
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -139,10 +138,10 @@ struct OBSecondaryButton: ButtonStyle {
             .foregroundStyle(OB.ink)
             .padding(.horizontal, 16)
             .frame(minHeight: 36)
-            .background(RoundedRectangle(cornerRadius: 10).fill(OB.card))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(OB.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 6).fill(OB.card))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(OB.line, lineWidth: 1))
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -178,7 +177,7 @@ struct OBChoiceCard: View {
                     Image(systemName: icon).font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(selected ? OB.actionText : OB.ink)
                         .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(selected ? OB.action : OB.surface))
+                        .background(RoundedRectangle(cornerRadius: 5).fill(selected ? OB.action : OB.surface))
                         .accessibilityHidden(true)
                     Text(title).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
                     Spacer(minLength: 4)
@@ -196,9 +195,9 @@ struct OBChoiceCard: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(selected ? OB.cardOn : OB.card))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? OB.action : OB.line, lineWidth: selected ? 2.5 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? OB.cardOn : OB.card))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? OB.action : OB.line, lineWidth: selected ? 2.5 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
             .opacity(enabled ? 1 : 0.6)
         }
         .buttonStyle(.plain)
@@ -297,10 +296,10 @@ struct OBKeycap: View {
     let text: String
     var small = false
     var body: some View {
-        Text(text).font(.system(small ? .callout : .title3, design: .rounded, weight: .semibold)).foregroundStyle(OB.ink)
+        Text(text).font(.system(small ? .callout : .title3, design: .monospaced, weight: .semibold)).foregroundStyle(OB.ink)
             .padding(.horizontal, small ? 7 : 12).frame(minWidth: small ? 32 : 44, minHeight: small ? 26 : 40)
-            .background(RoundedRectangle(cornerRadius: 9).fill(OB.surface))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(OB.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 5).fill(OB.surface))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(OB.line, lineWidth: 1))
             .shadow(color: .black.opacity(0.08), radius: 0, y: 2)
     }
 }

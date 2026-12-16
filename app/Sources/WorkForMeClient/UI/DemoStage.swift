@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A self-contained backdrop for overlay demos and screenshots: an Altitude
-/// sky with a small search card, so captures never include the user's own
+/// A self-contained backdrop for overlay demos and screenshots: flat paper
+/// with a small search card, so captures never include the user's own
 /// windows. Used by `workforme-client overlay-demo` and the app's onboarding preview.
 public struct DemoStageView: View {
     @ObservedObject var card: DemoCard

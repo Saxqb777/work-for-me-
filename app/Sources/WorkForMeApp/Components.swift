@@ -5,14 +5,44 @@ import SwiftUI
 typealias P = Theme.Palette
 typealias T = Theme.Typography
 
-/// The Drop as a brand mark.
+/// The brand mark: the ballpoint loop, the same one it draws around a target.
 struct DropMark: View {
     var size: CGFloat = 16
     var body: some View {
-        DropShape().fill(Theme.Gradient.body(for: .idle))
-            .overlay(DropShape().stroke(.white.opacity(0.9), lineWidth: 1))
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Canvas { ctx, s in
+            let c = CGPoint(x: s.width / 2, y: s.height / 2)
+            ctx.stroke(InkLoop.path(center: c, rx: s.width * 0.42, ry: s.height * 0.32), with: .color(P.canopy),
+                       style: StrokeStyle(lineWidth: max(1.4, size * 0.11), lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The hand-drawn loop shared by the mark and the menu bar icon.
+enum InkLoop {
+    static func path(center c: CGPoint, rx: CGFloat, ry: CGFloat, turns: Double = 1.12) -> Path {
+        var p = Path()
+        let n = 72
+        for i in 0...n {
+            let u = Double(i) / Double(n)
+            let a = -2.0 + u * turns * 2 * Double.pi
+            let wobble = 1 + 0.05 * sin(3 * a + 0.7) + 0.03 * sin(5 * a)
+            let drift = 1 + 0.07 * u
+            let pt = CGPoint(x: c.x + rx * CGFloat(cos(a) * wobble * drift), y: c.y + ry * CGFloat(sin(a) * wobble * drift))
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        return p
+    }
+}
+
+/// The perforation across a ticket: where the request ends and the steps begin.
+struct TearLine: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.midY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+        return p
     }
 }
 
@@ -83,7 +113,8 @@ extension InputMode {
     }
 }
 
-/// 16 pt status glyph for a step or task.
+/// 16 pt mark for a step or task: an ink tick when done, a canary square for
+/// the step it is on, a pink dot when it needs you, a red cross when it failed.
 struct StepGlyph: View {
     let status: Step.Status
     var time: Double = 0
@@ -91,19 +122,17 @@ struct StepGlyph: View {
         ZStack {
             switch status {
             case .done:
-                Circle().fill(P.canopySoft)
-                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(P.canopy)
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(P.landed)
             case .active:
-                Circle().fill(P.canopySoft)
-                Circle().fill(P.canopy).frame(width: 6, height: 6)
-                    .opacity(Theme.Motion.reduce ? 1 : 0.5 + 0.5 * cos(time * 4))
+                RoundedRectangle(cornerRadius: 2).fill(P.canary).frame(width: 10, height: 10)
+                RoundedRectangle(cornerRadius: 2).stroke(P.onCopy.opacity(0.55), lineWidth: 1).frame(width: 10, height: 10)
             case .waiting:
-                Circle().stroke(P.hold, lineWidth: 2).padding(2)
+                Circle().fill(P.pinkCopy).frame(width: 10, height: 10)
+                Circle().stroke(P.hold, lineWidth: 1.2).frame(width: 10, height: 10)
             case .todo:
-                Circle().stroke(P.ink3, lineWidth: 1).padding(1.5)
+                Circle().stroke(P.ink3, lineWidth: 1).frame(width: 9, height: 9)
             case .failed:
-                Circle().fill(P.cutaway.opacity(0.14))
-                Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(P.cutaway)
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.cutaway)
             }
         }
         .frame(width: 16, height: 16)
@@ -116,7 +145,7 @@ struct SectionHeader: View {
     var trailing: AnyView? = nil
     var body: some View {
         HStack {
-            Text(text).font(T.caption).foregroundStyle(P.ink3)
+            Text(text.uppercased()).font(T.formLabel).tracking(0.6).foregroundStyle(P.ink3)
             Spacer()
             trailing
         }
@@ -130,9 +159,8 @@ struct PrimaryButton: ButtonStyle {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.button)
-                .fill(LinearGradient(colors: [P.canopyHi, configuration.isPressed ? P.canopyDeep : P.canopy], startPoint: .top, endPoint: .bottom)))
-            .shadow(color: P.canopy.opacity(0.35), radius: 4, y: 2)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.button, style: .continuous)
+                .fill(configuration.isPressed ? P.canopyDeep : P.canopy))
     }
 }
 
@@ -182,7 +210,7 @@ struct CanopySwitch: ToggleStyle {
 struct FormHeader: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(T.caption).foregroundStyle(P.ink3) }
+    var body: some View { Text(text.uppercased()).font(T.formLabel).tracking(0.6).foregroundStyle(P.ink3) }
 }
 
 func formatDuration(_ s: Double) -> String {

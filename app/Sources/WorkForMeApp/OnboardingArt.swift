@@ -3,16 +3,16 @@ import WorkForMeClient
 import WorkForMeCore
 import SwiftUI
 
-// Decorative art for the onboarding sky band.
+// Decorative art for the onboarding top band (flat paper).
 // All of it is hidden from VoiceOver; every fact it shows is also in text.
 
-private let paper = Color(nsColor: NSColor(hex: 0xFFFFFF))
-private let paperInk = Color(nsColor: NSColor(hex: 0x15171C))
-private let paperInk2 = Color(nsColor: NSColor(hex: 0x50555F))
-private let paperLine = Color(nsColor: NSColor(hex: 0xD5D8DE))
-private let orange = Color(nsColor: NSColor(hex: 0xC93C12))
+private let paper = Color(nsColor: NSColor(hex: 0xF7F8F9))
+private let paperInk = Color(nsColor: NSColor(hex: 0x1C2030))
+private let paperInk2 = Color(nsColor: NSColor(hex: 0x50566A))
+private let paperLine = Color(nsColor: NSColor(hex: 0xD3D7DE))
+private let ballpoint = Color(nsColor: NSColor(hex: 0x2140B8))
 
-/// White chip on the sky, with an optional selected ring and check.
+/// Paper chip on the band, with an optional selected ring and check.
 private struct SkyChip: View {
     let text: String
     var icon: String?
@@ -21,18 +21,18 @@ private struct SkyChip: View {
         HStack(spacing: 6) {
             if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
             Text(text).font(.system(size: 13, weight: .semibold))
-            if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(orange) }
+            if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(ballpoint) }
         }
         .foregroundStyle(paperInk)
         .padding(.horizontal, 13).frame(height: 32)
         .background(Capsule().fill(paper.opacity(on ? 1 : 0.88)))
-        .overlay(Capsule().stroke(on ? orange : Color.clear, lineWidth: 2))
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+        .overlay(Capsule().stroke(on ? ballpoint : paperLine, lineWidth: on ? 2 : 1))
+        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
         .fixedSize()
     }
 }
 
-/// A small app window on the sky.
+/// A small app window on the band.
 private struct MiniWindow<Content: View>: View {
     var width: CGFloat
     var height: CGFloat
@@ -48,8 +48,9 @@ private struct MiniWindow<Content: View>: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: 10).fill(paper))
-        .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
+        .background(RoundedRectangle(cornerRadius: 6).fill(paper))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(paperLine, lineWidth: 1))
+        .shadow(color: .black.opacity(0.10), radius: 6, y: 4)
     }
 }
 
@@ -67,9 +68,9 @@ struct ShareArt: View {
             ZStack {
                 if privateApp != nil {
                     // Every other window is blacked out before anything is sent.
-                    RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.82))
+                    RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.82))
                         .frame(width: 150, height: 96).offset(x: -46, y: -18)
-                    RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.82))
+                    RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.82))
                         .frame(width: 120, height: 80).offset(x: 62, y: 26)
                 }
                 MiniWindow(width: 190, height: 112) {
@@ -116,15 +117,15 @@ struct PermissionsArt: View {
         VStack(spacing: 8) {
             Image(systemName: icon).font(.system(size: 30, weight: .semibold)).foregroundStyle(paperInk)
                 .frame(width: 78, height: 78)
-                .background(RoundedRectangle(cornerRadius: 20).fill(paper))
+                .background(RoundedRectangle(cornerRadius: 8).fill(paper))
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle.dashed")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(on ? Color(nsColor: NSColor(hex: 0x137A50)) : paperInk2)
+                        .foregroundStyle(on ? Color(nsColor: NSColor(hex: 0x1F3AA8)) : paperInk2)
                         .background(Circle().fill(paper))
                         .offset(x: 7, y: -7)
                 }
-                .shadow(color: .black.opacity(0.14), radius: 10, y: 5)
+                .shadow(color: .black.opacity(0.10), radius: 5, y: 3)
             Text(word).font(.system(size: 13, weight: .bold)).foregroundStyle(paperInk)
                 .padding(.horizontal, 9).frame(height: 22).background(Capsule().fill(paper.opacity(0.9)))
         }
@@ -181,26 +182,26 @@ struct PracticeStage: View {
                         Spacer()
                     }
                     .padding(.horizontal, 9).frame(width: 230, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(paper))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(phase == .clickField || phase == .typing ? orange : paperLine,
+                    .background(RoundedRectangle(cornerRadius: 5).fill(paper))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(phase == .clickField || phase == .typing ? ballpoint : paperLine,
                                                                       lineWidth: phase == .clickField || phase == .typing ? 2 : 1))
                     Text("Search").font(.system(size: 13, weight: .semibold)).foregroundStyle(paperInk)
                         .frame(width: 76, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: NSColor(hex: 0xEEF0F3))))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(phase == .pressSearch ? orange : paperLine,
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: NSColor(hex: 0xECEEF1))))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(phase == .pressSearch ? ballpoint : paperLine,
                                                                           lineWidth: phase == .pressSearch ? 2 : 1))
                 }
                 HStack(spacing: 6) {
                     if phase == .done {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: 0x137A50)))
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: NSColor(hex: 0x1F3AA8)))
                     }
                     Text(result).font(.system(size: 12, design: .monospaced)).foregroundStyle(paperInk2)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14)
             .frame(width: Self.card.width, height: Self.card.height, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(paper))
-            .shadow(color: .black.opacity(0.18), radius: 18, y: 10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(paper))
+            .shadow(color: .black.opacity(0.10), radius: 8, y: 5)
             .offset(x: Self.card.minX, y: Self.card.minY)
 
             if phase == .asked {
@@ -208,7 +209,7 @@ struct PracticeStage: View {
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(paperInk)
                     .padding(.horizontal, 12).frame(height: 32)
                     .background(Capsule().fill(paper))
-                    .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
+                    .shadow(color: .black.opacity(0.10), radius: 4, y: 2)
                     .fixedSize()
                     .offset(x: 470, y: 64)
             }
@@ -219,7 +220,7 @@ struct PracticeStage: View {
             if phase.running && phase != .asked {
                 Text(phase.caption).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).frame(height: 26)
-                    .background(Capsule().fill(orange))
+                    .background(Capsule().fill(ballpoint))
                     .fixedSize()
                     .offset(x: target.x + 30, y: target.y + 22)
             }

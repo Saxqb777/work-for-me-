@@ -40,7 +40,7 @@ struct PillFrameKey: PreferenceKey {
     }
 }
 
-/// Everything drawn on one screen: ink, trail, ripple, buddy, bubble, pill.
+/// Everything drawn on one screen: drawings, the ink circle, the companion, bubble, tab.
 struct OverlayRootView: View {
     @ObservedObject var model: BuddyModel
     /// Quartz origin of this screen (global points, top-left).
@@ -57,25 +57,8 @@ struct OverlayRootView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
-            if !pose.trail.isEmpty && !Theme.Motion.reduce {
-                Canvas { ctx, _ in
-                    for d in pose.trail {
-                        let p = local(d.point)
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - d.size / 2, y: p.y - d.size / 2, width: d.size, height: d.size)),
-                                 with: .color(Theme.Palette.canopy.opacity(d.alpha)))
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            if let r = model.ripple {
-                let k = max(0, (pose.time - r.time) / 0.6)
-                Circle().stroke(Theme.Palette.canopy, lineWidth: 2)
-                    .frame(width: 26, height: 26)
-                    .scaleEffect(0.4 + 1.2 * k)
-                    .opacity(max(0, 0.7 * (1 - k)))
-                    .position(local(r.point))
-                    .allowsHitTesting(false)
-            }
+            // No trail and no ripple: the ink circle is the only mark it makes.
+            if let m = model.mark { InkMark(mark: m, origin: origin, time: pose.time) }
             if model.visible && onThisScreen {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 })
@@ -108,6 +91,47 @@ struct OverlayRootView: View {
             model.pillRect = r.isNull ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
         }
         .accessibilityHidden(model.confirm == nil)
+    }
+}
+
+/// The signature: a ballpoint loop drawn around the spot an action is about
+/// to land on, a little more than one turn and slightly uneven, like a pen
+/// circling a word on a printout. It draws in 0.28 s once the companion
+/// arrives and fades after the click. Reduce Motion: drawn at once.
+struct InkMark: View {
+    let mark: BuddyModel.Mark
+    let origin: CGPoint
+    let time: Double
+    static let drawSeconds = 0.28
+    static let fadeSeconds = 0.6
+
+    var body: some View {
+        Canvas { ctx, _ in
+            let c = CGPoint(x: mark.point.x - origin.x, y: mark.point.y - origin.y)
+            let k = Theme.Motion.reduce ? 1 : min(max((time - mark.start) / Self.drawSeconds, 0), 1)
+            guard k > 0 else { return }
+            var c2 = ctx
+            if let l = mark.landed { c2.opacity = max(0, 1 - (time - l) / Self.fadeSeconds) }
+            c2.stroke(Self.loop(center: c, progress: k), with: .color(Theme.Palette.canopy),
+                      style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The loop around `center`, drawn up to `progress` (0 to 1).
+    static func loop(center c: CGPoint, progress k: Double, rx: Double = 21, ry: Double = 15) -> Path {
+        var p = Path()
+        let n = 72
+        let last = max(1, Int((Double(n) * min(max(k, 0), 1)).rounded()))
+        for i in 0...last {
+            let u = Double(i) / Double(n)
+            let a = -2.0 + u * 1.12 * 2 * Double.pi
+            let wobble = 1 + 0.05 * sin(3 * a + 0.7) + 0.03 * sin(5 * a)
+            let drift = 1 + 0.07 * u  // the pen drifts outward as it overlaps its start
+            let pt = CGPoint(x: c.x + CGFloat(cos(a) * rx * wobble * drift), y: c.y + CGFloat(sin(a) * ry * wobble * drift))
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        return p
     }
 }
 

@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        item.button?.setAccessibilityLabel("WorkForMe")
+        item.button?.setAccessibilityLabel("Work For Me")
         statusItem = item
 
         popover.behavior = .transient
@@ -232,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.view.setFrameSize(host.preferredContentSize)  // placed from its real size, as the popover
         let p = NSPanel(contentViewController: host)
         p.styleMask = [.titled, .closable, .fullSizeContentView]
-        p.title = "WorkForMe"
+        p.title = "Work For Me"
         p.titleVisibility = .hidden
         p.titlebarAppearsTransparent = true
         p.level = .floating
@@ -333,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             b.title = ""
             b.imagePosition = .imageOnly
             b.toolTip = "Work For Me: hold \(state.companion.talk.display) to talk. Not sending anything."
-            b.setAccessibilityLabel("WorkForMe\(word)")
+            b.setAccessibilityLabel("Work For Me\(word)")
         }
     }
 
@@ -409,7 +409,7 @@ enum AppWindows {
     static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
-        var title = "WorkForMe"
+        var title = "Work For Me"
         switch name {
         case "onboarding":
             // A first run picks up where it left off (a relaunch for Screen
@@ -451,29 +451,27 @@ enum AppWindows {
     }
 }
 
-/// Menu-bar icon: template outline, with an orange dot during tasks or microphone capture.
+/// Menu-bar icon: the hand-drawn ink loop, always a template image so it
+/// follows the menu bar's light or dark look. During a task or while the
+/// microphone is open, a filled dot sits inside the loop.
 enum StatusIcon {
     static func image(running: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
-            let k: CGFloat = 14 / 28
-            let p = NSBezierPath()
-            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: 2 + x * k, y: 2 + y * k) }
-            p.move(to: pt(3, 3))
-            p.line(to: pt(18.43, 7.34))
-            p.appendArc(withCenter: pt(16, 16), radius: 9 * k, startAngle: atan2(7.34 - 16, 18.43 - 16) * 180 / .pi,
-                        endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
-            p.close()
-            p.lineWidth = 1.4
+            let loop = InkLoop.path(center: CGPoint(x: 9, y: 9.3), rx: 7.0, ry: 5.4).cgPath
+            let p = NSBezierPath(cgPath: loop)
+            p.lineWidth = 1.5
+            p.lineCapStyle = .round
+            p.lineJoinStyle = .round
             NSColor.black.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
-                NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
+                NSColor.black.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 6.75, y: 7.05, width: 4.5, height: 4.5)).fill()
             }
             return true
         }
-        img.isTemplate = !running
+        img.isTemplate = true
         return img
     }
 }
@@ -521,6 +519,8 @@ final class Hotkey {
 
 let argv = CommandLine.arguments
 let app = NSApplication.shared
+// The ticket typeface; the bundle also lists it (ATSApplicationFontsPath).
+Theme.Fonts.register()
 if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
     exit(MainActor.assumeIsolated { OnboardingRender.run(to: argv[i + 1]) } ? 0 : 1)
 } else if let i = argv.firstIndex(of: "--shot"), i + 1 < argv.count {

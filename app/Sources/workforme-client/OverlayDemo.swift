@@ -14,6 +14,7 @@ enum OverlayDemo {
 
     static func run(_ args: Args) {
         let app = NSApplication.shared
+        Theme.Fonts.register()
         app.setActivationPolicy(.accessory)
         if let theme = args.options["theme"] {
             app.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)

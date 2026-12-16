@@ -541,7 +541,7 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     DropMark(size: 36)
                     VStack(alignment: .leading) {
-                        Text("WorkForMe").font(T.title)
+                        Text("Work For Me").font(T.title)
                         Text("Version \(WorkForMe.version). Open source, model-agnostic.").font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
