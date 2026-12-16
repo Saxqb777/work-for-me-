@@ -1384,6 +1384,52 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+
+    memory = sub.add_parser("memory", help="the memory book: people and facts Work For Me remembers for you")
+    memory.add_argument("--config", help="TOML config path")
+    memory.add_argument("--json", action="store_true", help="one JSON object (WorkForMe.app reads it)")
+    msub = memory.add_subparsers(dest="memory_cmd")
+    msub.add_parser("list", help="show everyone and everything remembered (the default)")
+    for name, helptext in (
+        ("add-person", 'add someone: workforme memory add-person "John Smith" --alias John --email john@acme.com'),
+        ("edit", "change someone (by name, alias or id); an empty value clears a field"),
+    ):
+        mp = msub.add_parser(name, help=helptext)
+        mp.add_argument("name" if name == "add-person" else "key")
+        if name == "edit":
+            mp.add_argument("--name", dest="new_name")
+        mp.add_argument("--alias", action="append", dest="aliases", help="another name they go by (repeat for more)")
+        if name == "edit":
+            mp.add_argument("--no-aliases", action="store_true", help="remove every other name")
+        for f in ("email", "handle", "phone", "org", "notes"):
+            mp.add_argument(f"--{f}")
+    mf = msub.add_parser("add-fact", help='add a fact: workforme memory add-fact "I sign emails Best, Sam"')
+    mf.add_argument("text")
+    mr = msub.add_parser("remove", help="forget one person (name, alias or id) or one fact (id or words in it)")
+    mr.add_argument("key")
+    msub.add_parser("clear", help="forget everyone and everything")
+    msub.add_parser("enable", help="use the memory book again")
+    msub.add_parser("disable", help="keep the memory book but never use it")
+    memory.set_defaults(func=cmd_memory)
+
+    rt = sub.add_parser("routines", help="taught routines: tasks saved with “save that as <name>”")
+    rt.add_argument("--config", help="TOML config path")
+    rt.add_argument("--json", action="store_true", help="one JSON object (WorkForMe.app reads it)")
+    rsub = rt.add_subparsers(dest="routines_cmd")
+    rsub.add_parser("list", help="show every routine (the default)")
+    ra = rsub.add_parser(
+        "add", help='add a routine the planner runs: add "weekly report" --template "email the report to {person}"'
+    )
+    ra.add_argument("name")
+    ra.add_argument("--template", required=True, help="the request, with {name} for each value that changes")
+    ra.add_argument("--person", action="append", default=[], help="a {value} that names someone in the memory book")
+    rr = rsub.add_parser("remove", help="forget a routine")
+    rr.add_argument("name")
+    rn = rsub.add_parser("rename", help="rename a routine")
+    rn.add_argument("name")
+    rn.add_argument("new_name")
+    rsub.add_parser("clear", help="forget every routine")
+    rt.set_defaults(func=cmd_routines)
     return p
 
 
@@ -1485,6 +1531,162 @@ def _notes_json(args, cfg, store) -> int:
         out.update(ok=False, error=out["error"] or str(exc))
     print(json.dumps(out, ensure_ascii=True))
     return 0 if out["ok"] else 1
+
+
+def _store_config(args, what: str, empty: dict):
+    """(cfg, None), or (None, exit code) after a --json error line."""
+    try:
+        return _config_from_args(args), None
+    except ConfigError as exc:
+        if not getattr(args, "json", False):
+            raise
+        message = f"The brain's config file has an error, so {what} cannot be read or changed until it is fixed: {exc}"
+        print(json.dumps({"ok": False, "error": message, **empty}, ensure_ascii=True))
+        return None, 2
+
+
+def cmd_memory(args) -> int:
+    """The memory book (memory.py). --json: one ASCII JSON object for
+    WorkForMe.app (Settings > Memory): ok, error, enabled, people, facts and
+    id (what was added or changed). Exit 0 ok, 1 refused, 2 config error."""
+    from .memory import MemoryBook, MemoryBookError
+
+    cfg, code = _store_config(args, "the memory book", {"enabled": False, "people": [], "facts": [], "id": None})
+    if cfg is None:
+        return code
+    book = MemoryBook.in_data_dir(cfg.data_dir)
+    out = {"ok": True, "error": None, "enabled": True, "people": [], "facts": [], "id": None}
+    said = ""
+    fields = {f: getattr(args, f, None) for f in ("email", "handle", "phone", "org", "notes")}
+    try:
+        match args.memory_cmd or "list":
+            case "add-person":
+                p, created = book.add_person(args.name, aliases=args.aliases or [], **fields)
+                out["id"], said = p.id, f"{'remembered' if created else 'updated'} {p.name}"
+            case "edit":
+                change = dict(fields, name=args.new_name)
+                if args.no_aliases:
+                    change["aliases"] = []
+                elif args.aliases is not None:
+                    change["aliases"] = args.aliases
+                p = book.edit_person(args.key, **change)
+                out["id"], said = p.id, f"updated {p.name}"
+            case "add-fact":
+                f, created = book.add_fact(args.text)
+                out["id"], said = f.id, "remembered" if created else "already remembered"
+            case "remove":
+                gone = book.remove(args.key)
+                if not gone:
+                    out.update(ok=False, error=f"nothing remembered about {args.key.strip()}")
+                said = f"forgot {gone[0]}" if gone else ""
+            case "clear":
+                book.clear()
+                said = "forgot everyone and everything"
+            case "enable" | "disable":
+                book.set_enabled(args.memory_cmd == "enable")
+                said = f"memory book {args.memory_cmd}d"
+    except MemoryBookError as exc:
+        out.update(ok=False, error=str(exc))
+    try:
+        stored = book.read()  # what is stored now, also after a refused change
+        out.update(
+            enabled=stored.enabled and bool(cfg.memory),
+            people=[p.payload() for p in stored.people],
+            facts=[f.payload() for f in stored.facts],
+        )
+    except MemoryBookError as exc:
+        out.update(ok=False, error=out["error"] or str(exc))
+        stored = None
+    if getattr(args, "json", False):
+        print(json.dumps(out, ensure_ascii=True))
+        return 0 if out["ok"] else 1
+    if not out["ok"]:
+        print(f"error: {out['error']}", file=sys.stderr)
+        return 1
+    if said:
+        print(said)
+    elif stored is not None:
+        if not stored.people and not stored.facts:
+            print('nothing remembered yet: say "remember that John means John Smith at Acme"')
+        for p in stored.people:
+            print(f"- {p.describe()}  [{p.id}]")
+        for f in stored.facts:
+            print(f"- {f.text}  [{f.id}]")
+        print(f"(stored in {book.path})")
+    if not out["enabled"]:
+        print("note: the memory book is off, so none of it is used", file=sys.stderr)
+    return 0
+
+
+def _routine_row(r) -> dict:
+    return {**r.payload(), "usage": r.usage(), "summary": r.summary(), "example": r.example()}
+
+
+def cmd_routines(args) -> int:
+    """Taught routines (tasks/teach.py). --json: one ASCII JSON object for
+    WorkForMe.app: ok, error, routines (each with usage and summary) and
+    name (what was added or changed). Exit 0 ok, 1 refused, 2 config error."""
+    from .jsonstore import StoreError
+    from .tasks.teach import _SLOT, RoutineBook, TeachError, TeachRoutine, TeachStep, Variable
+
+    cfg, code = _store_config(args, "routines", {"routines": [], "name": None})
+    if cfg is None:
+        return code
+    book = RoutineBook.in_data_dir(cfg.data_dir)
+    out = {"ok": True, "error": None, "routines": [], "name": None}
+    said = ""
+    try:
+        match args.routines_cmd or "list":
+            case "add":
+                slots = _SLOT.findall(args.template)
+                unknown = set(args.person) - set(slots)
+                if unknown:
+                    raise TeachError(f"--person {sorted(unknown)[0]} is not a {{value}} in the template")
+                variables = tuple(Variable(v, "person" if v in args.person else "text") for v in slots)
+                try:
+                    r = TeachRoutine.read(
+                        TeachRoutine(args.name, args.template, "", variables, (TeachStep("plan"),)).payload()
+                    )
+                except ValueError as exc:
+                    raise TeachError(str(exc)) from None
+                new = book.add(r)
+                out["name"], said = r.name, f"{'saved' if new else 'updated'} {r.name}: say {r.usage()}"
+            case "remove":
+                gone = book.remove(args.name)
+                if gone is None:
+                    out.update(ok=False, error=f"no routine called {args.name.strip()}")
+                else:
+                    out["name"], said = gone.name, f"removed {gone.name}"
+            case "rename":
+                r = book.rename(args.name, args.new_name)
+                out["name"], said = r.name, f"renamed to {r.name}"
+            case "clear":
+                book.clear()
+                said = "removed every routine"
+    except (TeachError, StoreError) as exc:
+        out.update(ok=False, error=str(exc))
+    try:
+        routines = book.list()
+        out["routines"] = [_routine_row(r) for r in routines]
+    except StoreError as exc:
+        out.update(ok=False, error=out["error"] or str(exc))
+        routines = []
+    if getattr(args, "json", False):
+        print(json.dumps(out, ensure_ascii=True))
+        return 0 if out["ok"] else 1
+    if not out["ok"]:
+        print(f"error: {out['error']}", file=sys.stderr)
+        return 1
+    if said:
+        print(said)
+    else:
+        if not routines:
+            print('no routines yet: do a task, then say "save that as <name>"')
+        for r in routines:
+            print(f"- {r.name}: {r.template}  (say {r.usage()}; {r.runs} runs)")
+            print(f"    {r.summary()}")
+        print(f"(stored in {book.path})")
+    return 0
 
 
 def serve_notes(cfg: Config) -> list[str]:
