@@ -210,6 +210,24 @@ Work For Me before the speed pass.
 | find | 501 / 501 | 816 / 848 | - | 2084 / 2224 | - | 3988 / 4128 | 1.0 | 3.0 | 30/30 |
 | click | 501 / 502 | 804 / 838 | 2024 / 2207 | 2447 / 2629 | - | 2979 / 3189 | 1.0 | 4.0 | 30/30 |
 
+### Claude, cached prompt
+
+Claude is the default planner; its system prompt is sent as a cached block and thinking is off where the model allows it. Real model calls only: the stand-ins here do not change.
+
+`.venv/bin/python scripts/bench_speed.py`: 30 runs per scenario, seed 1; speech to text 300 ms, model 1200 ms to first token, safety decision 400 ms, jitter ±15%; the simulated app acknowledges in 20 ms, sends a frame 150 ms after a change and its element table 100 ms after each frame. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-speed-step1-claude-cache.json`](benchmarks/wfm-speed-step1-claude-cache.json).
+
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | 521 / 522 | 824 / 865 | 2033 / 2230 | 2054 / 2250 | - | 3038 / 3234 | 1.0 | 4.0 | 30/30 |
+| answer | 521 / 522 | 824 / 861 | - | - | 2110 / 2195 | 2555 / 2640 | 1.0 | 2.0 | 30/30 |
+| scroll | 541 / 542 | 853 / 888 | 853 / 888 | 873 / 909 | - | 875 / 910 | 0.0 | 0.0 | 30/30 |
+| find | 501 / 502 | 818 / 847 | - | 2084 / 2224 | - | 3988 / 4128 | 1.0 | 3.0 | 30/30 |
+| click | 501 / 502 | 804 / 839 | 2025 / 2207 | 2447 / 2631 | - | 2980 / 3189 | 1.0 | 4.0 | 30/30 |
+
+- `search` action p50: 2054 ms before, 2054 ms now.
+- `click` action p50: 2447 ms before, 2447 ms now.
+- `answer` answer p50: 2104 ms before, 2110 ms now.
+
 ## End of speech
 
 Only the energy endpoint (the hands-free path), no brain: every fixture recording plus two harder cases, fed in the app's chunk size with seeded room noise and a tail of silence. `pause` has a pause inside the request, `trailing` has words after a pause at the end, `scroll+fan` is followed by steady fan noise and `scroll+cough` by a cough. Cut off early counts runs that ended before the speech did; no end counts runs still listening when the tail ran out.

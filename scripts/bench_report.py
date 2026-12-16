@@ -138,7 +138,17 @@ SECTIONS = (
         "The same speed bench on the Work For Me code, one run per step of the speed pass. The planner, speech to "
         "text and decider are the same stand-ins as above, so a change that only makes real model calls faster "
         "(prompt caching, thinking off) shows no difference here.",
-        (Step("wfm-speed-baseline", "Baseline", "Work For Me before the speed pass."),),
+        (
+            Step("wfm-speed-baseline", "Baseline", "Work For Me before the speed pass."),
+            Step(
+                "wfm-speed-step1-claude-cache",
+                "Claude, cached prompt",
+                "Claude is the default planner; its system prompt is sent as a cached block and thinking is off "
+                "where the model allows it. Real model calls only: the stand-ins here do not change.",
+                vs="wfm-speed-baseline",
+                watch=(("search", "action_ms"), ("click", "action_ms"), ("answer", "answer_ms")),
+            ),
+        ),
     ),
     Section(
         "End of speech",
