@@ -82,12 +82,12 @@ enum OnboardingRender {
         Shot(name: "4-practice-done", step: .practice, guide: .done),
     ]
 
-    /// A fresh state shaped like a first launch: OpenAI picked, no key, Live
+    /// A fresh state shaped like a first launch: Claude picked, no key, Live
     /// off, consent given (so the later steps show their normal state).
     static func reset(_ s: AppState) {
         s.keyIsSaved = { _ in false }  // a first launch: no key saved, no Keychain read
-        s.provider = "OpenAI"
-        s.model = "gpt-6-luna"
+        s.provider = "Anthropic"
+        s.model = BrainLaunch.provider(named: "Anthropic").defaultModel
         s.chatgptSignIn = .missing
         s.agentAccounts = accounts([])
         s.speechModel = ""

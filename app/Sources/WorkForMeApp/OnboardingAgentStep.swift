@@ -13,7 +13,7 @@ enum KeyCheckPhase: Equatable {
 /// checked before it is saved, or Ollama on this Mac), then the Demo model.
 extension OnboardingView {
     static let manualProviders: [(value: String, title: String)] = [
-        ("OpenAI", "OpenAI"), ("Anthropic", "Anthropic"), ("Gemini", "Gemini"),
+        ("Anthropic", "Claude"), ("OpenAI", "OpenAI"), ("Gemini", "Gemini"),
         ("OpenRouter", "OpenRouter"), ("DeepSeek", "DeepSeek"), ("Local", "Ollama"),
     ]
 
