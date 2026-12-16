@@ -130,3 +130,24 @@ def test_routines_cli_json_says_plainly_when_the_config_is_broken(tmp_path, caps
     code = main(["routines", "--config", str(broken), "--json"])
     got = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert code == 2 and not got["ok"] and got["routines"] == [] and "config file has an error" in got["error"]
+
+
+def test_the_apps_argument_lists_parse_as_meant():
+    """The exact lists MemoryModel.swift and RoutinesModel.swift build
+    (MemoryRoutinesModelTests.swift): a value or name that starts with "-"
+    stays a value, "" clears a field."""
+    from workforme.cli import build_parser
+
+    def parse(*argv):
+        return build_parser().parse_args(list(argv))
+
+    a = parse("memory", "--json", "add-person", "--alias=J", "--email=j@x.com", "--", "-John")
+    assert (a.memory_cmd, a.name, a.aliases, a.email) == ("add-person", "-John", ["J"], "j@x.com")
+    a = parse("memory", "--json", "edit", "--name=John Smith", "--no-aliases", "--org=", "--", "p_1")
+    assert (a.key, a.new_name, a.no_aliases, a.org, a.email) == ("p_1", "John Smith", True, "", None)
+    assert parse("memory", "--json", "add-fact", "--", "-x").text == "-x"
+    assert parse("memory", "--json", "disable").memory_cmd == "disable"
+    a = parse("routines", "--json", "add", "--template=email {person}", "--person=person", "--", "-x")
+    assert (a.name, a.template, a.person) == ("-x", "email {person}", ["person"])
+    a = parse("routines", "--json", "rename", "--", "a", "-b")
+    assert (a.name, a.new_name) == ("a", "-b")
