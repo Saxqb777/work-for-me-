@@ -271,3 +271,68 @@ A steady sound well below the speech, held for a while, now ends the request.
 - `scroll+fan` endpoint p50: none before, 820 ms now.
 - `scroll+fan` no end: 30/30 before, 0/30 now.
 - `trailing` cut off early: 0/30 before, 0/30 now.
+
+### Work For Me baseline
+
+The energy endpoint on the Work For Me code, now also showing when the transcript is ready (the end plus the speech-to-text time, with early transcription off).
+
+`.venv/bin/python scripts/bench_speed.py --replay`: 30 runs per audio, seed 1. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-endpoint-baseline.json`](benchmarks/wfm-endpoint-baseline.json).
+
+| audio | endpoint p50 / p95 | transcript ready p50 | cut off early | no end within 3 s |
+|---|---:|---:|---:|---:|
+| answer | 520 / 520 | 820 | 0/30 | 0/30 |
+| click | 540 / 540 | 840 | 0/30 | 0/30 |
+| find | 540 / 540 | 840 | 0/30 | 0/30 |
+| pause | 520 / 520 | 820 | 0/30 | 0/30 |
+| scroll | 540 / 540 | 840 | 0/30 | 0/30 |
+| search | 520 / 520 | 820 | 0/30 | 0/30 |
+| trailing | 540 / 540 | 840 | 0/30 | 0/30 |
+| scroll+cough | 1780 / 1780 | 2080 | 0/30 | 0/30 |
+| scroll+fan | 820 / 820 | 1120 | 0/30 | 0/30 |
+
+### Smart end of speech
+
+The early transcription starts after a short pause and, once its transcript is a whole request and the speaker is still quiet, ends the utterance and is the answer. Open-ended requests (a trailing comma or conjunction, adjusting, putting text somewhere) wait out the hangover. The recordings' prefix transcripts stand in for speech-to-text, 300 ms after each early run starts.
+
+`.venv/bin/python scripts/bench_speed.py --replay --endpoint smart`: 30 runs per audio, seed 1. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-endpoint-smart.json`](benchmarks/wfm-endpoint-smart.json).
+
+| audio | endpoint p50 / p95 | transcript ready p50 | cut off early | no end within 3 s |
+|---|---:|---:|---:|---:|
+| answer | 480 / 480 | 480 | 0/30 | 0/30 |
+| click | 500 / 500 | 500 | 0/30 | 0/30 |
+| find | 500 / 500 | 500 | 0/30 | 0/30 |
+| pause | 520 / 520 | 520 | 0/30 | 0/30 |
+| scroll | 540 / 540 | 540 | 0/30 | 0/30 |
+| search | 520 / 520 | 520 | 0/30 | 0/30 |
+| trailing | 540 / 540 | 540 | 0/30 | 0/30 |
+| scroll+cough | 1780 / 1780 | 1780 | 0/30 | 0/30 |
+| scroll+fan | 820 / 820 | 1120 | 0/30 | 0/30 |
+
+- `click` endpoint p50: 540 ms before, 500 ms now.
+- `click` transcript ready p50: 840 ms before, 500 ms now.
+- `answer` transcript ready p50: 820 ms before, 480 ms now.
+- `pause` cut off early: 0/30 before, 0/30 now.
+- `trailing` cut off early: 0/30 before, 0/30 now.
+
+### Smart end, instant transcript
+
+The same with speech-to-text that answers at once (a streaming recognizer): the hardest case for cutting a request off.
+
+`.venv/bin/python scripts/bench_speed.py --replay --endpoint smart --stt-ms 0`: 30 runs per audio, seed 1. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-endpoint-smart-instant-stt.json`](benchmarks/wfm-endpoint-smart-instant-stt.json).
+
+| audio | endpoint p50 / p95 | transcript ready p50 | cut off early | no end within 3 s |
+|---|---:|---:|---:|---:|
+| answer | 280 / 280 | 280 | 0/30 | 0/30 |
+| click | 300 / 300 | 300 | 0/30 | 0/30 |
+| find | 300 / 300 | 300 | 0/30 | 0/30 |
+| pause | 520 / 520 | 520 | 0/30 | 0/30 |
+| scroll | 540 / 540 | 540 | 0/30 | 0/30 |
+| search | 520 / 520 | 520 | 0/30 | 0/30 |
+| trailing | 540 / 540 | 540 | 0/30 | 0/30 |
+| scroll+cough | 1780 / 1780 | 1780 | 0/30 | 0/30 |
+| scroll+fan | 820 / 820 | 820 | 0/30 | 0/30 |
+
+- `click` endpoint p50: 540 ms before, 300 ms now.
+- `find` endpoint p50: 540 ms before, 300 ms now.
+- `pause` cut off early: 0/30 before, 0/30 now.
+- `trailing` cut off early: 0/30 before, 0/30 now.

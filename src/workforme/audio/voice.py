@@ -19,6 +19,7 @@ from typing import AsyncIterator, Awaitable, Callable
 from ..decide import base as dq
 from ..decide.base import Decider
 from .early import EarlyTranscriber
+from .endpoint import CHECK_MS, SHORT_MS, complete_request
 from .stt import STT
 from .utterance import clean_transcript
 from .vad import EnergyVAD
@@ -81,6 +82,9 @@ class VoicePipeline:
     min_words_for_intent: int = 4
     # Transcribe the final in the VAD's hangover pause (audio/early.py).
     early: bool = False
+    # With `early`: close the utterance once that transcript is a whole
+    # request, before the hangover runs out (audio/endpoint.py).
+    smart_end: bool = False
     events: list[VoiceEvent] = field(default_factory=list)
     # Reasons of the final transcriptions that failed (stt_failure_reason).
     stt_failures: list[str] = field(default_factory=list)
@@ -178,7 +182,12 @@ class VoicePipeline:
                         if self.early:
                             # Starts from the floor the VAD has learned, so a
                             # fan heard before the request is not taken for voice.
-                            early = EarlyTranscriber(self.stt, rate, noise_db=vad.noise_db)
+                            early = EarlyTranscriber(
+                                self.stt,
+                                rate,
+                                noise_db=vad.noise_db,
+                                **({"pause_ms": CHECK_MS} if self.smart_end else {}),
+                            )
                         fed = True  # this chunk is the VAD's pre-roll, not the pause
                         accept_partials = True
                         last_partial = time.monotonic()
@@ -200,6 +209,9 @@ class VoicePipeline:
                     # partials): the early run copies the utterance only when
                     # it starts.
                     early.feed(pcm, vad.utterance)
+                if self.smart_end and early is not None and self._whole_request(early):
+                    for ev in vad.end_now():
+                        await finish_utterance(ev.pcm, rate)
             if vad is not None:
                 for ev in vad.flush():
                     await finish_utterance(ev.pcm, rate)
@@ -213,6 +225,13 @@ class VoicePipeline:
                 await asyncio.gather(pending, return_exceptions=True)
             if early is not None:
                 early.cancel()
+
+    @staticmethod
+    def _whole_request(early: EarlyTranscriber) -> bool:
+        """The early transcript is back, the speaker is still quiet, and it
+        is a whole request: the utterance can end now (audio/endpoint.py)."""
+        text = early.ready_text()
+        return text is not None and early.quiet_ms >= SHORT_MS and complete_request(clean_transcript(text))
 
     async def _final(self, pcm: bytes, rate: int, start: float, early: EarlyTranscriber | None = None) -> None:
         t0 = time.perf_counter()

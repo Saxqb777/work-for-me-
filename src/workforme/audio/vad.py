@@ -104,13 +104,22 @@ class EnergyVAD:
             or escaped
             or len(self._buf) / 2 / self.rate >= self.max_utterance_s
         ):
-            out.append(VADEvent("end", bytes(self._buf), self._t))
-            self._active = False
-            self._voiced_samples = 0
-            self._peak_db = -120.0
-            self._buf = bytearray()
-            self._pre = []
+            out.append(self._close())
         return out
+
+    def _close(self) -> VADEvent:
+        ev = VADEvent("end", bytes(self._buf), self._t)
+        self._active = False
+        self._voiced_samples = 0
+        self._peak_db = -120.0
+        self._buf = bytearray()
+        self._pre = []
+        return ev
+
+    def end_now(self) -> list[VADEvent]:
+        """Close the open utterance before the hangover runs out (the caller
+        knows it is complete: audio/endpoint.py); [] when none is open."""
+        return [self._close()] if self._active else []
 
     def utterance(self) -> bytes:
         """The open utterance so far (pre-roll included), or b"" between utterances."""

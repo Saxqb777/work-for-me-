@@ -32,6 +32,7 @@ NAMES = {
     "action_ms": "action",
     "answer_ms": "answer",
     "done_ms": "done",
+    "ready_ms": "transcript ready",
 }
 
 
@@ -166,6 +167,41 @@ SECTIONS = (
                 vs="endpoint-baseline",
                 watch=(("scroll+fan", "endpoint_ms"), ("scroll+fan", "no_end"), ("trailing", "cut_off")),
             ),
+            Step(
+                "wfm-endpoint-baseline",
+                "Work For Me baseline",
+                "The energy endpoint on the Work For Me code, now also showing when the transcript is ready "
+                "(the end plus the speech-to-text time, with early transcription off).",
+            ),
+            Step(
+                "wfm-endpoint-smart",
+                "Smart end of speech",
+                "The early transcription starts after a short pause and, once its transcript is a whole request "
+                "and the speaker is still quiet, ends the utterance and is the answer. Open-ended requests "
+                "(a trailing comma or conjunction, adjusting, putting text somewhere) wait out the hangover. "
+                "The recordings' prefix transcripts stand in for speech-to-text, 300 ms after each early run starts.",
+                vs="wfm-endpoint-baseline",
+                watch=(
+                    ("click", "endpoint_ms"),
+                    ("click", "ready_ms"),
+                    ("answer", "ready_ms"),
+                    ("pause", "cut_off"),
+                    ("trailing", "cut_off"),
+                ),
+            ),
+            Step(
+                "wfm-endpoint-smart-instant-stt",
+                "Smart end, instant transcript",
+                "The same with speech-to-text that answers at once (a streaming recognizer): the hardest case for "
+                "cutting a request off.",
+                vs="wfm-endpoint-baseline",
+                watch=(
+                    ("click", "endpoint_ms"),
+                    ("find", "endpoint_ms"),
+                    ("pause", "cut_off"),
+                    ("trailing", "cut_off"),
+                ),
+            ),
         ),
     ),
 )
@@ -194,6 +230,8 @@ def command(args: dict) -> str:
         parts.append(f"--seed {args['seed']}")
     if args.get("endpoint", "vad") != "vad":
         parts.append(f"--endpoint {args['endpoint']}")
+    if args.get("replay") and args.get("stt_ms", 300) != 300:
+        parts.append(f"--stt-ms {args['stt_ms']:.0f}")
     return " ".join(parts)
 
 

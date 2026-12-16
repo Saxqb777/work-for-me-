@@ -153,6 +153,20 @@ class EarlyTranscriber:
         self.stats.started += 1
         self._task = loop.create_task(self.stt.transcribe(pcm, self.rate))
 
+    @property
+    def quiet_ms(self) -> float:
+        """How long the speaker has been quiet (as strictly as `feed` judges it)."""
+        return self._silent * 1000 / self.rate
+
+    def ready_text(self) -> str | None:
+        """The early transcript, without taking it, once it has come back and
+        still covers everything said (only quiet since); else None."""
+        task = self._task
+        if task is None or not self._valid or not task.done() or task.cancelled() or task.exception():
+            return None
+        text = task.result()
+        return text if (text or "").strip() else None
+
     async def take(self) -> str | None:
         """The early transcript when it covers everything that was said, else None.
 
