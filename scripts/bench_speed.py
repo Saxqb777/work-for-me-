@@ -726,6 +726,10 @@ async def _run_all(args) -> dict:
     stt_holder: dict = {}
     session_mod.make_stt = lambda spec, cfg: stt_holder["stt"]  # the stand-in, for this process only
     overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir), "stt": "fake:"}
+    # Early transcription is "auto" (on only for speech-to-text on this
+    # computer), so the stand-in runs without it unless asked.
+    overrides["stt_early"] = getattr(args, "stt_early", "auto")
+    overrides["plan_early"] = getattr(args, "plan_early", "on") == "on"
     codex_settings = None
     if args.planner == "codex-stub":
         exe, codex_settings = make_codex_stub(scratch / "codex-stub")
@@ -854,6 +858,18 @@ def main() -> int:
         help="vad (energy endpoint) or release:MS (push to talk); with --replay also smart (audio/endpoint.py)",
     )
     ap.add_argument("--stt-ms", type=float, default=300, help="simulated speech-to-text time for one request")
+    ap.add_argument(
+        "--stt-early",
+        choices=["auto", "on", "off"],
+        default="auto",
+        help="the brain's stt_early (auto: off for the stand-in speech-to-text)",
+    )
+    ap.add_argument(
+        "--plan-early",
+        choices=["on", "off"],
+        default="on",
+        help="the brain's plan_early: plan on the early transcript before the recording ends",
+    )
     ap.add_argument("--ttft-ms", type=float, default=1200, help="simulated model time to first token")
     ap.add_argument("--decide-ms", type=float, default=400, help="simulated decision latency")
     ap.add_argument("--jitter", type=float, default=0.15, help="+/- fraction applied to the stt and ttft times")

@@ -292,7 +292,7 @@ The energy endpoint on the Work For Me code, now also showing when the transcrip
 
 ### Smart end of speech
 
-The early transcription starts after a short pause and, once its transcript is a whole request and the speaker is still quiet, ends the utterance and is the answer. Open-ended requests (a trailing comma or conjunction, adjusting, putting text somewhere) wait out the hangover. The recordings' prefix transcripts stand in for speech-to-text, 300 ms after each early run starts.
+The early transcription starts after a short pause and, once its transcript is a whole request and the speaker is still quiet, ends the utterance and is the answer. Open-ended requests (a trailing comma or conjunction, adjusting, putting text somewhere) wait out the hangover. The recordings' prefix transcripts stand in for speech-to-text, answering the bench's speech-to-text time after each early run starts.
 
 `.venv/bin/python scripts/bench_speed.py --replay --endpoint smart`: 30 runs per audio, seed 1. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-endpoint-smart.json`](benchmarks/wfm-endpoint-smart.json).
 

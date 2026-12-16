@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import contextvars
 import json
 import math
 import struct
@@ -10,7 +11,7 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, contextmanager, suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, field, replace
 from io import BytesIO
 
 from PIL import Image
@@ -19,6 +20,7 @@ from .. import draw, instant
 from ..app_notes import AppNotes
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
+from ..audio.endpoint import CHECK_MS, SHORT_MS, complete_request
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
@@ -41,6 +43,34 @@ from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
 from . import routines
+
+
+@dataclass(eq=False)
+class EarlyPlan:
+    """A plan started on the early transcript, before the recording ended
+    (`Session.plan_early`). Until the recording ends with the same words,
+    whatever the run would send the client waits in `outbox`, and its
+    brain's acting lines wait on `hold`: nothing reaches the client or the
+    computer. Then the outbox goes out and the lines go on; if the words
+    differ (the speaker went on) the run is cancelled and its task removed."""
+
+    text: str
+    hold: asyncio.Event = field(default_factory=asyncio.Event)
+    outbox: list[str] = field(default_factory=list)
+    released: bool = False
+    starting: asyncio.Task | None = None
+    job: asyncio.Task | None = None
+    task_id: int | None = None
+    # What the session showed and kept before the plan started: a dropped
+    # plan puts them back (its label never reached the client, and the next
+    # task gets the drawing notes).
+    status: str = ""
+    draw_notes: list = field(default_factory=list)
+
+
+# The early plan the running code belongs to (the plan job and every task it
+# starts inherit it), so `emit` can hold its events back.
+EARLY_PLAN: contextvars.ContextVar[EarlyPlan | None] = contextvars.ContextVar("early_plan", default=None)
 
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
@@ -267,8 +297,11 @@ class Session:
         self.transcription = None
         # Transcribes push to talk in the pause before the keys are released
         # (audio/early.py); one per recording, handed to listen() at the end.
-        # It only transcribes: nothing is planned or run before the release.
+        # When that transcript is a whole request, planning may start too
+        # (plan_early, EarlyPlan), but nothing reaches the client or the
+        # computer before the release.
         self.early = None
+        self.early_plan: EarlyPlan | None = None
         self.warming = None  # the chosen provider getting ready (warm_provider)
         self.display = 0
         self.live = None
@@ -339,20 +372,19 @@ class Session:
 
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
 
+    def _event(self, kind, data):
+        return json.dumps(
+            dict(type=kind, id="evt_" + uuid.uuid4().hex, session=self.id, ts=self.clock.now(), data=data),
+            allow_nan=False,
+        )
+
     async def emit(self, kind, **data):
+        early = EARLY_PLAN.get()
+        if early is not None and not early.released:
+            early.outbox.append(self._event(kind, data))  # sent at the release, or never
+            return
         if self.ws is not None:
-            await self.ws.send(
-                json.dumps(
-                    dict(
-                        type=kind,
-                        id="evt_" + uuid.uuid4().hex,
-                        session=self.id,
-                        ts=self.clock.now(),
-                        data=data,
-                    ),
-                    allow_nan=False,
-                )
-            )
+            await self.ws.send(self._event(kind, data))
 
     async def emit_media(self, kind, payload):
         """Binary frame to the client (kind 3 = agent voice, PCM16 24 kHz)."""
@@ -370,7 +402,14 @@ class Session:
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
         try:
-            await self.emit(kind, **data)
+            # Never held back for an early plan (`emit`): a request waits for
+            # its reply. Its confirmations and commands come only after the
+            # release (the brain's hold); an ax.query shows nothing.
+            token = EARLY_PLAN.set(None)
+            try:
+                await self.emit(kind, **data)
+            finally:
+                EARLY_PLAN.reset(token)
             async with asyncio.timeout(timeout):
                 return await future
         except TimeoutError:
@@ -545,23 +584,101 @@ class Session:
         return self.frame_guard is not None and bool(self.frame_guard.tripped)
 
     def drop_audio(self):
-        """Discard the push to talk recording so far, and its early transcription."""
+        """Discard the push to talk recording so far, its early transcription
+        and any plan started on it."""
         self.audio.clear()
         if self.early is not None:
             self.early.cancel()
             self.early = None
+        self.drop_early_plan()
 
     def feed_early(self, payload):
         if self.early is None:
             try:
                 if not early_enabled(self.cfg):
                     return
-                self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000)
+                # Planning early starts the early run sooner (endpoint.CHECK_MS).
+                pause = {"pause_ms": CHECK_MS} if getattr(self.cfg, "plan_early", True) else {}
+                self.early = EarlyTranscriber(make_stt(self.cfg.stt, self.cfg), 24000, **pause)
+                self.early.on_ready = self.plan_early
             except Exception:
                 return  # a bad setting or STT: transcribe at release as before
         self.early.feed(payload, self.audio)
+        self.plan_early()
 
-    async def listen(self, pcm, early=None):
+    def plan_early(self):
+        """Start planning on the early transcript once it is a whole request
+        (audio/endpoint.py) and the speaker is still quiet; drop that plan as
+        soon as they speak again. Only from an idle session with nothing
+        active, never for a stop word, an instant command or a routine."""
+        early, plan = self.early, self.early_plan
+        text = early.ready_text() if early is not None else None
+        text = clean_transcript(text) if text else ""
+        if plan is not None:
+            if text != plan.text:
+                self.drop_early_plan()  # they went on talking: the plan is for other words
+            return
+        if (
+            not text
+            or not getattr(self.cfg, "plan_early", True)
+            or early.quiet_ms < SHORT_MS
+            or not complete_request(text)
+            or is_stop(text)
+            or self.live is not None
+            or self.turn_busy()
+            or (self.transcription is not None and not self.transcription.done())
+            or self.tasks.active() is not None
+            or self.guard_tripped()
+        ):
+            return
+        plan = self.early_plan = EarlyPlan(text, status=self.status, draw_notes=list(self.draw_notes))
+        plan.starting = asyncio.get_running_loop().create_task(self._start_early_plan(plan))
+
+    async def _start_early_plan(self, plan):
+        EARLY_PLAN.set(plan)  # this task and the plan job it starts hold back their events
+        try:
+            described = await self.start(plan.text, user=True, early=plan)
+        except Exception:
+            described = None  # the normal path at the release reports any problem
+        if described is None or self.early_plan is not plan:
+            if self.early_plan is plan:
+                self.early_plan = None
+            return
+        plan.job, plan.task_id = self.job, self.current
+
+    def drop_early_plan(self):
+        """Cancel the plan started on the early transcript, if any. Nothing
+        it did reached the client or the computer; its task is removed."""
+        plan, self.early_plan = self.early_plan, None
+        if plan is None:
+            return
+        if plan.starting is not None and not plan.starting.done():
+            plan.starting.cancel()
+        if plan.job is not None and not plan.job.done():
+            plan.job.cancel()
+        if plan.task_id is not None:
+            self.tasks.forget(plan.task_id)
+            self.user_tasks.discard(plan.task_id)
+            self.stopped.discard(plan.task_id)
+            if self.current == plan.task_id:
+                self.current = None
+            self.status = plan.status
+            self.draw_notes = (plan.draw_notes + [n for n in self.draw_notes if n not in plan.draw_notes])[-4:]
+
+    async def release_early_plan(self, plan):
+        """The recording ended with the plan's words: send what it held back,
+        in order, then let its acting lines go on."""
+        while plan.outbox:
+            batch, plan.outbox = plan.outbox, []
+            for msg in batch:
+                if self.ws is not None:
+                    await self.ws.send(msg)
+        plan.released = True  # no await since the outbox emptied: nothing slips in out of order
+        plan.hold.set()
+        if self.telemetry:
+            self.telemetry.event("plan_early", task_id=plan.task_id)
+
+    async def listen(self, pcm, early=None, early_plan=None):
         try:
             failure = None
             text = None
@@ -571,6 +688,17 @@ class Session:
                 text = await early.take()
                 if text is not None and self.telemetry:
                     self.telemetry.event("stt_early", wait_ms=round(early.stats.wait_ms, 1))
+            if early_plan is not None:
+                if early_plan.starting is not None:
+                    await asyncio.gather(early_plan.starting, return_exceptions=True)
+                same = text is not None and clean_transcript(text) == early_plan.text
+                if same and early_plan.job is not None and not self.guard_tripped():
+                    await self.release_early_plan(early_plan)  # already planning these words
+                    return
+                self.early_plan = early_plan
+                self.drop_early_plan()
+                if early_plan.job is not None:
+                    await asyncio.gather(early_plan.job, return_exceptions=True)
             if text is None:
                 # Silence is never transcribed (nor sent to a cloud speech service).
                 text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000) if heard_speech(pcm, 24000) else ""
@@ -678,7 +806,8 @@ class Session:
                 # were released (instant commands).
                 self.request_pointer = _point(d.get("pointer"))
                 early, self.early = self.early, None
-                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), early))
+                early_plan, self.early_plan = self.early_plan, None
+                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), early, early_plan))
                 self.audio.clear()
             case "input.text.append":
                 self.request_pointer = _point(d.get("pointer"))
@@ -950,10 +1079,13 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0])
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, early=None):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
-        remember them. Live delegation, MCP clients and model-added tasks are not."""
+        remember them. Live delegation, MCP clients and model-added tasks are not.
+        early: an EarlyPlan (plan_early): planned by the model only, never an
+        instant command or a routine (None is returned instead), and the
+        brain's acting lines wait for its release."""
         self.idle()
         if not text.strip():
             raise ValueError("empty task")
@@ -961,6 +1093,8 @@ class Session:
         routine = None
         if user and key is None and provider is None:
             routine = routines.match(self.routines, text)
+            if routine and early is not None:
+                return None
             if routine and (
                 not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
             ):
@@ -977,6 +1111,8 @@ class Session:
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
             if intent is not None:
+                if early is not None:
+                    return None  # runs at once, without a model: only after the release
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
@@ -990,6 +1126,8 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        if early is not None:
+            b.hold = early.hold
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)

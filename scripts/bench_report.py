@@ -179,7 +179,8 @@ SECTIONS = (
                 "The early transcription starts after a short pause and, once its transcript is a whole request "
                 "and the speaker is still quiet, ends the utterance and is the answer. Open-ended requests "
                 "(a trailing comma or conjunction, adjusting, putting text somewhere) wait out the hangover. "
-                "The recordings' prefix transcripts stand in for speech-to-text, 300 ms after each early run starts.",
+                "The recordings' prefix transcripts stand in for speech-to-text, answering the bench's speech-to-text "
+                "time after each early run starts.",
                 vs="wfm-endpoint-baseline",
                 watch=(
                     ("click", "endpoint_ms"),
@@ -230,8 +231,12 @@ def command(args: dict) -> str:
         parts.append(f"--seed {args['seed']}")
     if args.get("endpoint", "vad") != "vad":
         parts.append(f"--endpoint {args['endpoint']}")
-    if args.get("replay") and args.get("stt_ms", 300) != 300:
+    if args.get("stt_ms", 300) != 300:
         parts.append(f"--stt-ms {args['stt_ms']:.0f}")
+    if args.get("stt_early", "auto") != "auto":
+        parts.append(f"--stt-early {args['stt_early']}")
+    if args.get("plan_early", "on") != "on":
+        parts.append(f"--plan-early {args['plan_early']}")
     return " ".join(parts)
 
 

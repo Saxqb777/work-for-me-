@@ -91,6 +91,8 @@ class EarlyTranscriber:
     after_min_db: float = SILENCE_DBFS + 3.0  # ... or at most this loud
     noise_db: float = -60.0
     stats: EarlyStats = field(default_factory=EarlyStats)
+    # Called when an early run finishes (the session's plan_early looks again).
+    on_ready: Callable[[], None] | None = None
     _heard: bool = False
     _silent: int = 0  # samples of quiet since the last voiced window
     _snap_len: int | None = None  # bytes of the recording the running transcription covers
@@ -152,6 +154,12 @@ class EarlyTranscriber:
         self._valid = True
         self.stats.started += 1
         self._task = loop.create_task(self.stt.transcribe(pcm, self.rate))
+        if self.on_ready is not None:
+            self._task.add_done_callback(self._ready)
+
+    def _ready(self, task: asyncio.Task) -> None:
+        if task is self._task and self.on_ready is not None:
+            self.on_ready()
 
     @property
     def quiet_ms(self) -> float:

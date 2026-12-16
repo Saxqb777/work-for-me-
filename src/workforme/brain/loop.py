@@ -399,6 +399,9 @@ class Brain:
         self._focus: dict | None = None  # planned keyboard focus, None = unknown
         self._client_stale = False  # a line planned this turn moves focus: the client's report is old
         self._acted_this_turn = False  # a line planned this turn may change the screen: the table is old
+        # Set by the session for a run planned before the speech ended: lines
+        # that act wait for it (`_dispatch`); None = nothing to wait for.
+        self.hold: asyncio.Event | None = None
         self._planned_held: set[str] = set()  # keys held once the planned lines have run
         self._hold_points: dict[int, tuple[int, int] | None] = {}  # id(hold mouse line) -> where it presses
         self._held_at: tuple[int, int] | None = None  # where the held mouse button went down
@@ -1341,6 +1344,13 @@ class Brain:
             context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
             plan = self._plan(cmd)
             assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **plan))
+        if self.hold is not None and not self.hold.is_set() and cmd.verb not in SCREEN_STILL_VERBS:
+            # Planned from speech that may not be over (the session's early
+            # start): the gate's check runs meanwhile, but nothing reaches the
+            # computer, and nobody is asked, until the recording ends with
+            # the same words. If it does not, this run is cancelled here.
+            timing.extra["held_for_speech"] = True
+            await self.hold.wait()
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
         hold_at = self._hold_points.pop(id(cmd), None) if mouse and cmd.verb == "hold" else None
         held = set(self.gate.held)  # restored if a stop skips this line after finalize
