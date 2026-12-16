@@ -19,20 +19,20 @@ import time
 
 import pytest
 
-from freefall.act.executor import Executor, ExecResult
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig
-from freefall.brain.loop import ANSWER_GRACE_S, RETURN_KEYCODES, ActionTiming
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.elements import parse_table
+from workforme.act.executor import Executor, ExecResult
+from workforme.act.quartz import DryRunBackend
+from workforme.brain import Brain, BrainConfig
+from workforme.brain.loop import ANSWER_GRACE_S, RETURN_KEYCODES, ActionTiming
+from workforme.capture.ring import FrameRing
+from workforme.clock import SessionClock
+from workforme.commands import parse_line
+from workforme.decide.fake import FakeDecider
+from workforme.elements import parse_table
 from coarse_clock import as_windows_clock
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import AX_FOCUS_FAILED, SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import Frame
+from workforme.providers.fake import FakeProvider
+from workforme.safety.gate import AX_FOCUS_FAILED, SafetyGate
+from workforme.safety.killswitch import KillSwitch
+from workforme.types import Frame
 
 from brain_host import as_brain_host
 from test_brain import DISPLAY
@@ -494,7 +494,7 @@ class LabelSession:
 
 @pytest.mark.parametrize("how", [None, "stop", "interrupt"])
 def test_a_stop_while_the_label_goes_out_posts_nothing(how):
-    from freefall.server.dispatch import WireSink
+    from workforme.server.dispatch import WireSink
 
     holder = {}
     brain, gate, _, ks = build()
@@ -514,8 +514,8 @@ def test_a_stop_while_the_label_goes_out_posts_nothing(how):
 
 
 def test_the_session_brain_gives_its_sink_the_stop_check():
-    from freefall.config import Config
-    from freefall.server.session import Session
+    from workforme.config import Config
+    from workforme.server.session import Session
 
     b = Session(Config(provider="fake", decider="fake")).brain()
     assert b.executor.stopping == b._stopping

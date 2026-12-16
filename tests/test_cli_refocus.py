@@ -13,12 +13,12 @@ import subprocess
 
 import pytest
 
-from freefall.act import focus
-from freefall.act.focus import MacFrontApp, bring_to_front, make_front_app
-from freefall.brain import loop
-from freefall.brain.loop import TARGET_NOT_IN_FRONT, sends_keys
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
+from workforme.act import focus
+from workforme.act.focus import MacFrontApp, bring_to_front, make_front_app
+from workforme.brain import loop
+from workforme.brain.loop import TARGET_NOT_IN_FRONT, sends_keys
+from workforme.commands import parse_line
+from workforme.decide.fake import FakeDecider
 
 from brain_host import as_brain_host
 from test_stop_before_send import build, dispatch

@@ -8,13 +8,13 @@ import json
 import httpx
 import pytest
 
-from freefall.brain import RunResult
-from freefall.config import Config
-from freefall.providers import get_provider
-from freefall.providers.base import Message, ProviderError
-from freefall.redact import error_text
-from freefall.server.session import failure_message
-from freefall.types import Frame
+from workforme.brain import RunResult
+from workforme.config import Config
+from workforme.providers import get_provider
+from workforme.providers.base import Message, ProviderError
+from workforme.redact import error_text
+from workforme.server.session import failure_message
+from workforme.types import Frame
 
 import test_brain
 

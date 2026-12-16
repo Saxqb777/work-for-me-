@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall.config import Config
-from freefall.server.session import Session
-from freefall.types import Frame
+from workforme.config import Config
+from workforme.server.session import Session
+from workforme.types import Frame
 
 
 @asynccontextmanager

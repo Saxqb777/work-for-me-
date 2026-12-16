@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall import audio, cli
-from freefall.config import Config
-from freefall.decide import Answer
+from workforme import audio, cli
+from workforme.config import Config
+from workforme.decide import Answer
 
 SPEECH = "private speech"
 

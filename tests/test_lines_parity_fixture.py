@@ -20,10 +20,10 @@ from pathlib import Path
 
 from brain_host import as_brain_host
 
-from freefall import commands as c
-from freefall import draw
-from freefall.act import keys
-from freefall.elements import ElementTable
+from workforme import commands as c
+from workforme import draw
+from workforme.act import keys
+from workforme.elements import ElementTable
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "clients/brain/lines/tests/fixtures/lines_cases.json"
@@ -186,7 +186,7 @@ def _jsonable(v):
 
 
 def test_element_tables_and_stores_are_the_same():
-    from freefall.elements import ElementStore, parse_table
+    from workforme.elements import ElementStore, parse_table
 
     act = fixture()["act"]
     assert len(act["ax"]) >= 30
@@ -219,8 +219,8 @@ def test_element_tables_and_stores_are_the_same():
 
 
 def test_event_plans_and_mappings_are_the_same():
-    from freefall.act import events
-    from freefall.act.mapping import Mapping
+    from workforme.act import events
+    from workforme.act.mapping import Mapping
 
     act = fixture()["act"]
     assert len(act["plans"]) >= 40
@@ -268,8 +268,8 @@ def test_draw_budgets_are_the_same():
 
 
 def test_text_cleaning_roles_and_key_codes_are_the_same():
-    from freefall.commands import element_role
-    from freefall.elements import _clean_text
+    from workforme.commands import element_role
+    from workforme.elements import _clean_text
 
     f = fixture()
     act = f["act"]

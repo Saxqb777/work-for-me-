@@ -17,10 +17,10 @@ import asyncio
 
 import pytest
 
-from freefall.brain.loop import ActionTiming
-from freefall.commands import parse_line
-from freefall.decide.local import risky
-from freefall.elements import parse_table
+from workforme.brain.loop import ActionTiming
+from workforme.commands import parse_line
+from workforme.decide.local import risky
+from workforme.elements import parse_table
 
 from test_brain import make
 from test_elements import payload

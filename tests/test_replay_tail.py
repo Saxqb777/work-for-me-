@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from freefall.cli import main
-from freefall.clock import ActionTiming
-from freefall.telemetry import read_run
+from workforme.cli import main
+from workforme.clock import ActionTiming
+from workforme.telemetry import read_run
 
 
 def log_lines(*events: dict) -> str:

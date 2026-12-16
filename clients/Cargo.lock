@@ -477,40 +477,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
-name = "freefall-client-core"
+name = "workforme-client-core"
 version = "0.2.0"
 dependencies = [
- "freefall-protocol",
+ "workforme-protocol",
  "serde",
  "serde_json",
  "tungstenite",
 ]
 
 [[package]]
-name = "freefall-gate"
+name = "workforme-gate"
 version = "0.2.0"
 dependencies = [
  "fancy-regex",
- "freefall-lines",
- "freefall-pycompat",
+ "workforme-lines",
+ "workforme-pycompat",
  "regex",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "freefall-lines"
+name = "workforme-lines"
 version = "0.2.0"
 dependencies = [
- "freefall-pycompat",
+ "workforme-pycompat",
  "serde_json",
 ]
 
 [[package]]
-name = "freefall-linux"
+name = "workforme-linux"
 version = "0.2.0"
 dependencies = [
- "freefall-client-core",
+ "workforme-client-core",
  "jpeg-encoder",
  "pipewire",
  "serde",
@@ -520,7 +520,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "freefall-protocol"
+name = "workforme-protocol"
 version = "0.2.0"
 dependencies = [
  "serde",
@@ -528,17 +528,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "freefall-pycompat"
+name = "workforme-pycompat"
 version = "0.2.0"
 dependencies = [
  "fancy-regex",
 ]
 
 [[package]]
-name = "freefall-windows"
+name = "workforme-windows"
 version = "0.2.0"
 dependencies = [
- "freefall-client-core",
+ "workforme-client-core",
  "windows",
 ]
 

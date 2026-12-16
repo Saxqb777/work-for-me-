@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from freefall.config import Config
-from freefall.live.agent import LiveAgent
-from freefall.server.session import Session
+from workforme.config import Config
+from workforme.live.agent import LiveAgent
+from workforme.server.session import Session
 
 
 @asynccontextmanager

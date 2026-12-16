@@ -1,0 +1,84 @@
+# Work For Me: plan and memory
+
+This file is the project's memory across chats. Read it first in a new session,
+and keep it current.
+
+## What this is
+
+- A voice and screen agent for macOS: you talk, it clicks and types for you.
+- Built on [freefall](https://github.com/walidboulanouar/freefall) 0.2.0 (MIT),
+  imported at upstream commit `2c67a77`, then renamed and extended.
+- Main target: the owner's M1 MacBook. Windows and Linux clients came with the
+  base and are kept building, but are not the focus.
+- Default AI: Claude (Anthropic). Any model still works.
+
+## Owner's rules
+
+- Keep replies simple, in bullets. Explain in depth only when asked.
+- Never change or build anything without a full, final yes.
+- No "AI slop" design: no gradients, glows, sparkles, robot mascots or
+  "AI magic" wording.
+- Develop on branch `claude/cool-johnson-msub6e`. The repo is public.
+- Never commit keys. The owner's Anthropic key goes in the app (Keychain), or in
+  the cloud environment's settings as `ANTHROPIC_API_KEY`, never in chat or git.
+
+## How it is built and checked
+
+- Python brain: `src/workforme/`, tests in `tests/` (`.venv/bin/python -m pytest -n 8`).
+- Swift Mac app: `app/` (only builds on macOS, so the cloud session cannot
+  build it).
+- `.github/workflows/mac-app.yml` builds `WorkForMe-macOS.dmg` on GitHub's Mac
+  machines for every push to `main` or `claude/**`. Download it from that run's
+  Artifacts. It is ad-hoc signed: the first open needs System Settings >
+  Privacy & Security > Open Anyway.
+- `.github/workflows/ci.yml` runs every test (Python, Rust, Swift) on push.
+- App screenshots: `app/scripts/ui-shots.sh` (Mac only), also run in CI.
+
+## Design: "work order"
+
+You hand it a job; it works through the job like a carbon-copy work ticket.
+
+| Role | Color | Hex |
+|---|---|---|
+| What you asked (paper) | white | `#F7F8F9` |
+| What it is doing now | canary | `#F5D94A` |
+| Needs your OK | pink copy | `#F2A7B8` |
+| Its marks on screen | ballpoint blue | `#2140B8` |
+| Dark mode background | carbon | `#151A2E` |
+
+- Type: the system font (SF Pro) for UI text; Courier Prime for the typed step
+  list; a condensed face for small form labels, used sparingly.
+- Signature: before a click, a ballpoint circle draws itself around the target;
+  a finished step gets an ink tick. That is the only animation.
+- Words: buttons say what they do ("Send it", "Stop", "Undo that").
+
+## Feature list (all approved by the owner, built together)
+
+Status: [ ] not started, [~] in progress, [x] done and tested.
+
+- [x] Base: import, rename to Work For Me, Mac DMG build in CI
+- [ ] New UI in the work-order style
+- [ ] Speed: prompt caching (Claude), start planning on partial speech,
+      smarter end of speech, skip the safety model for clearly safe clicks
+- [ ] Act through apps directly (AppleScript, Shortcuts, URL schemes)
+- [ ] Skill packs (Gmail, Slack, Excel and more)
+- [ ] Direct browser control (read and act on the page, not pixels)
+- [ ] Memory: people, preferences, past tasks ("email John" knows which John)
+- [ ] Teach mode: do it once, it repeats it with new values
+- [ ] Scheduled tasks (off by default)
+- [ ] Undo recent actions
+- [ ] Phone remote (off by default, home Wi-Fi only, pairing code)
+
+Safety stays: it asks before sending, deleting, paying or typing passwords;
+Esc twice stops everything.
+
+## Test scenarios to keep working
+
+- Long chains across apps, for example: "open Teams, download this file, open
+  Claude, attach it to this chat and tell it to do X". It works through every
+  step and stops for an OK right before the send.
+
+## Log
+
+- 2026-12-16: imported freefall 0.2.0, renamed everything, added the Mac DMG
+  workflow. 3647 Python tests and all Rust tests pass in the cloud session.
