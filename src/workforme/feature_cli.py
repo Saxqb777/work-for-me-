@@ -31,6 +31,22 @@ def add_parsers(sub) -> None:
     ssub.add_parser("clear", help="delete every schedule and turn the feature off")
     sch.set_defaults(func=cmd_schedules)
 
+    ph = sub.add_parser("phone", help="the phone remote (off until enabled): a page on your home Wi-Fi")
+    ph.add_argument("--config", help="TOML config path")
+    ph.add_argument("--json", action="store_true", help="one JSON object (WorkForMe.app reads it)")
+    psub = ph.add_subparsers(dest="phone_cmd")
+    psub.add_parser("status", help="on or off, the address, the paired phones (the default)")
+    psub.add_parser("enable", help="turn the phone remote on (it turns itself off after 30 minutes unused)")
+    psub.add_parser("disable", help="turn it off now")
+    psub.add_parser("pair", help="show a one-time code to pair a phone (good for 5 minutes)")
+    psub.add_parser("revoke", help="unpair one phone").add_argument("id")
+    psub.add_parser("revoke-all", help="unpair every phone")
+    pv = psub.add_parser("preview", help="let paired phones see the screen (off by default)")
+    pv.add_argument("state", choices=["on", "off"])
+    pp = psub.add_parser("port", help="the port to listen on (default 8766)")
+    pp.add_argument("port", type=int)
+    ph.set_defaults(func=cmd_phone)
+
 
 def _config(args):
     from .cli import _config_from_args
@@ -125,3 +141,87 @@ def _show_schedules(cmd: str, out: dict, path) -> None:
         print(f"scheduled tasks are {'on' if out['enabled'] else 'off'} (stored in {path})")
         if not out["enabled"] and out["items"]:
             print("note: nothing runs until you turn them on: workforme schedules enable")
+
+
+# ---------------------------------------------------------------------- phone
+def cmd_phone(args) -> int:
+    from .config import ConfigError
+    from .jsonstore import StoreError
+    from .phone import tls
+    from .phone.server import lan_address, read_status
+    from .phone.store import CODE_TTL_S, PhoneStore, public
+
+    as_json = getattr(args, "json", False)
+    empty = {"ok": False, "enabled": False, "preview": False, "port": None, "listening": False, "url": None,
+             "fingerprint": None, "pair_code": None, "pair_url": None, "pairing_expires": None, "devices": [],
+             "last_used": None, "brain_error": None}  # fmt: skip
+    try:
+        cfg = _config(args)
+    except ConfigError as exc:
+        if not as_json:
+            raise
+        message = f"The brain's config file has an error, so the phone remote cannot be changed until it is fixed: {exc}"
+        _print({**empty, "error": message})
+        return 2
+    store = PhoneStore.in_data_dir(cfg.data_dir)
+    out = {**empty, "ok": True, "error": None}
+    cmd = args.phone_cmd or "status"
+    code = None
+    try:
+        match cmd:
+            case "enable" | "disable":
+                store.set_enabled(cmd == "enable")
+            case "pair":
+                code = store.start_pairing()
+            case "revoke":
+                store.revoke(args.id)
+            case "revoke-all":
+                store.revoke_all()
+            case "preview":
+                store.set_preview(args.state == "on")
+            case "port":
+                store.set_port(args.port)
+    except StoreError as exc:
+        out.update(ok=False, error=str(exc))
+    try:
+        out.update(public(store.state()))
+    except StoreError as exc:
+        out.update(ok=False, error=out["error"] or str(exc))
+    running = read_status(cfg.data_dir)
+    if out["enabled"] and running.get("listening"):
+        out.update(listening=True, url=running.get("url"), fingerprint=running.get("fingerprint"))
+    else:
+        out["brain_error"] = running.get("error") if out["enabled"] else None
+        host = lan_address() if out["enabled"] else None
+        if host and out["port"]:
+            out["url"] = f"https://{host}:{out['port']}/"
+        out["fingerprint"] = tls.current_fingerprint(cfg.data_dir) if out["enabled"] else None
+    if code is not None:
+        out["pair_code"] = code
+        # The code rides in the fragment: the page reads it, the server and
+        # any log never see it.
+        out["pair_url"] = f"{out['url']}#pair={code}" if out["url"] else None
+    if as_json:
+        _print(out)
+        return 0 if out["ok"] else 1
+    if not out["ok"]:
+        print(f"error: {out['error']}", file=sys.stderr)
+        return 2
+    if code is not None:
+        print(f"pairing code: {code[:4]} {code[4:]} (one phone, {CODE_TTL_S // 60} minutes)")
+        if out["pair_url"]:
+            print(f"or open on the phone: {out['pair_url']}")
+    print(f"phone remote is {'on' if out['enabled'] else 'off'}")
+    if out["enabled"]:
+        if out["listening"]:
+            print(f"  address: {out['url']}")
+        elif out["brain_error"]:
+            print(f"  not listening: {out['brain_error']}")
+        else:
+            print("  not listening yet: start Work For Me (the brain listens within a few seconds)")
+        if out["fingerprint"]:
+            print(f"  certificate SHA-256: {out['fingerprint']}")
+        print(f"  screen preview: {'on' if out['preview'] else 'off'}")
+    for d in out["devices"]:
+        print(f"  paired: {d['id']}  {d['name']}  last seen {_local(d['last_seen'])}")
+    return 0

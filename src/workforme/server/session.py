@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import collections
 import json
 import math
 import struct
@@ -291,6 +292,10 @@ class Session:
         self.frames_held: tuple[str, float] | None = None
         # The input lines this session really ran, for "undo that" (undo.py).
         self.journal = undo.Journal()
+        # For the phone remote (phone/server.py): the lines the app
+        # acknowledged, as (task id, line), and the confirmations waiting.
+        self.steps = collections.deque(maxlen=200)
+        self.confirms = {}
         # The brain's half of the owner proof (Hub.owner_proof), sent back in
         # session.created so the app knows this is the brain it started.
         self.owner_proof = None

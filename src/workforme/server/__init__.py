@@ -268,11 +268,16 @@ async def background(hub, cfg):
     """The optional features that live beside the sessions: scheduled tasks
     (schedules.json) and the phone remote (phone.json). Both are off until the
     owner turns them on; their loops read the files and never stop the brain."""
-    from .scheduler import Scheduler
+    from ..phone.server import PhoneController
     from ..schedules import Schedules
+    from .scheduler import Scheduler
 
     hub.scheduler = Scheduler(hub, Schedules.in_data_dir(cfg.data_dir))
-    tasks = [asyncio.create_task(hub.scheduler.run(), name="scheduler")]
+    hub.phone = PhoneController(hub, cfg.data_dir)
+    tasks = [
+        asyncio.create_task(hub.scheduler.run(), name="scheduler"),
+        asyncio.create_task(hub.phone.run(), name="phone remote"),
+    ]
     try:
         yield
     finally:
