@@ -1,0 +1,14 @@
+{
+  "id": "vscode",
+  "name": "Visual Studio Code",
+  "apps": [
+    "Code",
+    "Visual Studio Code"
+  ],
+  "lines": [
+    "Open a file by name: cmd+p. Run any command: cmd+shift+p.",
+    "Find: cmd+f. Find in all files: cmd+shift+f. Go to a line: control+g.",
+    "Show or hide the terminal: control+`. Show or hide the sidebar: cmd+b. Save: cmd+s.",
+    "Comment the line: cmd+/. Select the next match of the word: cmd+d."
+  ]
+}

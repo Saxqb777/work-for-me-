@@ -1,0 +1,16 @@
+{
+  "id": "figma",
+  "name": "Figma",
+  "apps": [
+    "Figma"
+  ],
+  "web": [
+    "figma"
+  ],
+  "lines": [
+    "Tools: v move, f frame, r rectangle, o ellipse, l line, t text, p pen, c comment.",
+    "Zoom: shift+1 fits everything, shift+2 zooms to the selection, shift+0 is 100%.",
+    "cmd+d duplicates, cmd+g groups, cmd+shift+g ungroups, cmd+/ opens quick actions.",
+    "Figma saves on its own. Undo: cmd+z."
+  ]
+}

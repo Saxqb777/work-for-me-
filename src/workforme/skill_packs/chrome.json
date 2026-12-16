@@ -1,0 +1,15 @@
+{
+  "id": "chrome",
+  "name": "Google Chrome",
+  "apps": [
+    "Google Chrome"
+  ],
+  "lines": [
+    "Address bar: cmd+l, then type a web address or a search and press return. New tab: cmd+t.",
+    "Next and previous tab: cmd+option+right and cmd+option+left. Back and forward: cmd+[ and cmd+].",
+    "Reload: cmd+r. Find on the page: cmd+f. Reopen the last closed tab: cmd+shift+t."
+  ],
+  "action_lines": [
+    "action url.open url=\"https://...\" browser=chrome opens a page directly."
+  ]
+}

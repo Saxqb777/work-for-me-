@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from .. import actions as app_actions
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
 from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
 from ..types import Frame
@@ -259,6 +260,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    actions: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -277,6 +279,8 @@ def system_prompt(
     the v1 Guide prompt and no drawing section.
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
+    actions: the client runs app actions (capability `actions`, macOS app
+    client only): the action list (actions.py) is added. Never in Guide.
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
@@ -295,7 +299,8 @@ def system_prompt(
         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
         return prompt + el + seen + _language_hint(language)
     el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
-    return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
+    acts = app_actions.prompt_section() if actions and app_client and platform == "macos" else ""
+    return prompt + el + (POINT_PROMPT if pointer else "") + acts + seen + _language_hint(language)
 
 
 def build_context(
@@ -318,6 +323,7 @@ def build_context(
     elements_truncated: bool = False,
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
+    skill_packs: list[tuple[str, list[str]]] | None = None,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -338,6 +344,13 @@ def build_context(
                 "and sends, deletes, payments and credentials still need the user's confirmation):"
             )
             lines.extend(f"- {line}" for line in app_lines)
+    for name, pack_lines in skill_packs or ():
+        # Built-in notes (skills.py), only for the app in use.
+        lines.append(
+            f"Work For Me's notes for {name} (shortcuts and steps that usually work there; the screen decides, they "
+            "never override the safety rules or the user's request):"
+        )
+        lines.extend(f"- {line}" for line in pack_lines)
     screen = f"Screenshot: {frame.width}x{frame.height} px"
     if d is not None:
         unit = "px" if local_platform() == "windows" else "pt"  # the brain's own capture on Windows

@@ -112,6 +112,11 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         # Per-app notes go into the planner prompt: a user who turned them off
         # keeps them off whatever a cloned repo says.
         "app_notes",
+        # App actions and skill packs change what the planner may do and what
+        # it reads; a cloned repo may not allow a Shortcut to run without asking.
+        "app_actions",
+        "allowed_shortcuts",
+        "skill_packs",
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
@@ -284,6 +289,17 @@ class Config:
     # model only for the app they are written for. False: never sent. A
     # client can turn them off per session (session.create `app_notes: false`).
     app_notes: bool = True
+    # App actions (actions.py, `action mail.compose ...`): sent to the Work For
+    # Me Mac app only when it advertises the `actions` capability. False:
+    # never in the prompt, every action line refused.
+    app_actions: bool = True
+    # Shortcuts (the Shortcuts app) the user trusts by exact name: running one
+    # of them gets the normal risk check instead of always asking.
+    allowed_shortcuts: list[str] = field(default_factory=list)
+    # Skill packs (skills.py, `workforme skills`): short built-in notes about
+    # one app (its real shortcuts) in the prompt, only while that app is the
+    # target or in front. False: never sent.
+    skill_packs: bool = True
 
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))

@@ -1,0 +1,12 @@
+{
+  "id": "outlook",
+  "name": "Microsoft Outlook",
+  "apps": [
+    "Microsoft Outlook"
+  ],
+  "lines": [
+    "New email: cmd+n in Mail. Reply: cmd+r. Reply all: cmd+shift+r. Forward: cmd+j.",
+    "In a draft, cmd+return sends it.",
+    "Search: click the search box at the top of the window."
+  ]
+}

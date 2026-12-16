@@ -804,6 +804,7 @@ async def _run_async(args, cfg: Config) -> int:
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
         fast_path=cfg.risk_fast_path,
+        allowed_shortcuts=cfg.allowed_shortcuts,
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
     from .act.ax import element_chain
@@ -1388,6 +1389,17 @@ def build_parser() -> argparse.ArgumentParser:
     nr.add_argument("app")
     nsub.add_parser("clear", help="forget all notes for all apps")
     notes.set_defaults(func=cmd_notes)
+    skills = sub.add_parser("skills", help="skill packs: built-in notes about one app (its shortcuts), on or off")
+    skills.add_argument("--config", help="TOML config path")
+    skills.add_argument("--json", action="store_true", help="one JSON object (WorkForMe.app reads it)")
+    ssub = skills.add_subparsers(dest="skills_cmd")
+    ssub.add_parser("list", help="show every pack and whether it is on (the default)")
+    se = ssub.add_parser("enable", help="turn a pack on: workforme skills enable gmail")
+    se.add_argument("id")
+    sd = ssub.add_parser("disable", help="turn a pack off: workforme skills disable gmail")
+    sd.add_argument("id")
+    skills.set_defaults(func=cmd_skills)
+
     from .feature_cli import add_parsers as add_feature_parsers
 
     add_feature_parsers(sub)  # schedules, phone
@@ -1492,6 +1504,51 @@ def _notes_json(args, cfg, store) -> int:
         out.update(ok=False, error=out["error"] or str(exc))
     print(json.dumps(out, ensure_ascii=True))
     return 0 if out["ok"] else 1
+
+
+def cmd_skills(args) -> int:
+    """`workforme skills [--json] [list|enable ID|disable ID]`. With --json:
+    one ASCII JSON object {ok, error, packs: [{id, name, apps, web, enabled}],
+    enabled} for WorkForMe.app; `enabled` is the config's skill_packs switch."""
+    from .skills import SkillPacks, SkillsError
+
+    as_json = getattr(args, "json", False)
+    try:
+        cfg = _config_from_args(args)
+    except ConfigError as exc:
+        if not as_json:
+            raise
+        message = (
+            f"The brain's config file has an error, so skill packs cannot be read or changed until it is fixed: {exc}"
+        )
+        print(json.dumps({"ok": False, "error": message, "packs": [], "enabled": True}))
+        return 2
+    store = SkillPacks.in_data_dir(cfg.data_dir)
+    out = {"ok": True, "error": None, "packs": [], "enabled": bool(cfg.skill_packs)}
+    try:
+        match args.skills_cmd or "list":
+            case "enable":
+                store.set_enabled(args.id, True)
+            case "disable":
+                store.set_enabled(args.id, False)
+    except SkillsError as exc:
+        out.update(ok=False, error=str(exc))
+    try:
+        out["packs"] = store.listing()
+    except SkillsError as exc:
+        out.update(ok=False, error=out["error"] or str(exc))
+    if as_json:
+        print(json.dumps(out, ensure_ascii=True))
+        return 0 if out["ok"] else 1
+    if out["error"]:
+        print(f"error: {out['error']}", file=sys.stderr)
+        return 2
+    for pk in out["packs"]:
+        where = ", ".join(pk["apps"]) + (" (in a browser)" if pk["web"] else "")
+        print(f"{'on ' if pk['enabled'] else 'off'}  {pk['id']:<14} {pk['name']} - {where.lstrip(', ')}")
+    if not cfg.skill_packs:
+        print("note: skill_packs is off in the config, so no pack is sent to the model")
+    return 0
 
 
 def serve_notes(cfg: Config) -> list[str]:

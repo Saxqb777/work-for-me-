@@ -116,7 +116,8 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// false: the user turned confirmations off; the brain never asks.
     public var confirmations: Bool?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
-    /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
+    /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames),
+    /// "actions" (app actions: `action mail.compose ...`, AppActions.swift).
     public var capabilities: [String]?
 
     public init(client: String = WorkForMe.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,

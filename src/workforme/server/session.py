@@ -18,6 +18,7 @@ from PIL import Image
 
 from .. import draw, instant, undo
 from ..app_notes import AppNotes
+from ..skills import SkillPacks
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
@@ -832,6 +833,20 @@ class Session:
                 await self.emit("task.updated", **data)
                 self._published_tasks[t.id] = version
 
+    def runs_actions(self, guide=False):
+        """App actions (`action mail.compose ...`) go to this client: the Mac
+        app says it runs them (capability `actions`), the config allows them,
+        and the session is neither Guide (never acts) nor Private mode (one
+        shared app: an action would reach other apps)."""
+        return (
+            "actions" in self.capabilities
+            and bool(getattr(self.cfg, "app_actions", True))
+            and not self.local
+            and not guide
+            and not self.private_capture
+            and resolve_platform(self.platform) == "macos"
+        )
+
     @property
     def private_capture(self):
         """Frames show only the target app's windows (Private mode)."""
@@ -873,6 +888,11 @@ class Session:
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.target_app and not self.local else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
+            skills=(
+                SkillPacks.in_data_dir(cfg.data_dir)
+                if getattr(cfg, "skill_packs", True) and getattr(cfg, "data_dir", "")
+                else None
+            ),
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
             config=BrainConfig(
@@ -893,6 +913,7 @@ class Session:
                 # draws (capability `draw`) gets shapes, cards and ink.
                 draw="draw" in self.capabilities and not self.local,
                 draw_visible="draw.visible" in self.capabilities and not self.local,
+                actions=self.runs_actions(guide),
             ),
         )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":

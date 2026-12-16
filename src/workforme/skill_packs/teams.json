@@ -1,0 +1,16 @@
+{
+  "id": "teams",
+  "name": "Microsoft Teams",
+  "apps": [
+    "Microsoft Teams",
+    "Microsoft Teams classic"
+  ],
+  "lines": [
+    "New chat: cmd+n. In the message box return sends; shift+return starts a new line.",
+    "In a meeting: cmd+shift+m mutes or unmutes the microphone, cmd+shift+o turns the camera on or off.",
+    "Search: click the search box at the top of the window."
+  ],
+  "action_lines": [
+    "action teams.chat to=\"name@company.com\" message=\"...\" opens a chat with the message filled in; the user sends it."
+  ]
+}

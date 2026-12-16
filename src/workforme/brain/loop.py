@@ -100,7 +100,7 @@ def moves_focus(cmd: Command) -> bool:
     """A line after which keyboard focus may be somewhere else: the client's
     last focus report no longer counts until a newer one arrives."""
     v, a = cmd.verb, cmd.args
-    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type"):
+    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type", "action"):
         return True
     if v in ("hold", "release"):
         # Any key but a lone modifier: arrows, Escape, letters with a held
@@ -159,6 +159,11 @@ class BrainConfig:
     draw_visible: bool = False
     # The Work For Me app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
+    # The client runs app actions (`action mail.compose ...`, actions.py):
+    # the Mac app with the `actions` capability, outside Guide and Private
+    # mode. Off: no action list in the prompt, and action lines are refused
+    # here with feedback.
+    actions: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
     # (Spotlight, Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its
@@ -348,6 +353,7 @@ class Brain:
         pointer=None,
         elements=None,
         app_notes=None,
+        skills=None,
         front_app: FrontApp | None = None,
         frames_held: Callable[[], tuple[str, float] | None] | None = None,
     ):
@@ -377,6 +383,8 @@ class Brain:
         self._target_pending = False
         # The user's per-app notes (app_notes.AppNotes); None = none sent.
         self.app_notes = app_notes
+        # Built-in skill packs (skills.SkillPacks); None = none sent.
+        self.skills = skills
         # Pointer lane for `point "..."` lines; None = not available here.
         self.pointer = pointer
         # Accessibility element tables from the client (elements.ElementStore);
@@ -682,6 +690,29 @@ class Brain:
         self.feedback.append(f"{cmd.as_written} not drawn: {why}")
         self.print(f"  NOT DRAWN {cmd.raw}: {why}")
         self._log("draw_refused", line=cmd.raw, reason=why)
+        self._finish_timing(timing)
+        return True
+
+    def refuses_action(self, cmd: Command, timing: ActionTiming, assessment: asyncio.Task | None) -> bool:
+        """An app action line where this client cannot run one (not the Mac
+        app, Private mode, actions off): refused here with feedback, and the
+        run goes on, so the model does the step by hand."""
+        if cmd.verb != "action":
+            return False
+        timing.extra["action_checked"] = True
+        if self.cfg.actions:
+            return False
+        self._not_run(cmd)
+        if assessment is not None:
+            assessment.cancel()
+        why = "app actions are not available in this session; do the step with clicks and keys"
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        timing.extra["soft"] = True
+        self.confirmed.append(f"{cmd.as_written} (not run: {why})")
+        self.feedback.append(f"{cmd.as_written} not run: {why}")
+        self.print(f"  NOT RUN {cmd.raw}: {why}")
+        self._log("action_refused", line=cmd.raw)
         self._finish_timing(timing)
         return True
 
@@ -1232,6 +1263,8 @@ class Brain:
             return
         if "draw_checked" not in timing.extra and self.refuses_draw(cmd, timing, assessment):
             return
+        if "action_checked" not in timing.extra and self.refuses_action(cmd, timing, assessment):
+            return
         if "stroke_checked" not in timing.extra and self.skips_past_stroke_limit(cmd, timing, assessment):
             return
         if cmd.verb in MUTATING and self._repeats(cmd):
@@ -1651,11 +1684,17 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            skill_packs=self.skills.for_app(self.notes_app(), self.task, self.cfg.actions) if self.skills else None,
         )
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
         logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
+            **{
+                **parts,
+                "hints": [h for h in self.hints if h not in self.private_hints],
+                "app_notes": None,
+                "skill_packs": None,
+            }
         )
         self.feedback = []
         images = list(frames) + self.extra_images
@@ -1670,6 +1709,7 @@ class Brain:
             app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
+            actions=self.cfg.actions,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
@@ -1684,6 +1724,7 @@ class Brain:
             request_t=request_t,
             context=logged,
             elements=len(table) if table else 0,
+            skill_packs=[name for name, _ in parts["skill_packs"] or ()],
         )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)

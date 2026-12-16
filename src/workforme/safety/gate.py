@@ -39,8 +39,15 @@ the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
 `confirmations=False` (the user turned confirmations off) turns every
-`confirm` into `allow`, except quit and close shortcuts (CLOSE_COMBOS),
-which still ask; deny rules still apply.
+`confirm` into `allow`, except quit and close shortcuts (CLOSE_COMBOS) and
+running a Shortcut the user did not list in `allowed_shortcuts`, which still
+ask; deny rules still apply.
+
+App actions (`action NAME ...`, actions.py): the deny and agent rules read
+every free-text value (subject, body, title, query); an action of class
+"confirm" always asks (a Shortcut not in `allowed_shortcuts`, joining a
+meeting); "check" actions get the risk check like `open`; "allow" actions
+(media keys, volume, Dark Mode, showing a file in Finder) skip it.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -61,6 +68,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Iterable, Sequence
 
+from .. import actions
 from ..commands import (
     Command,
     command_element,
@@ -749,8 +757,13 @@ class SafetyGate:
         confirmations: bool = True,
         platform: str | None = None,
         fast_path: bool = True,
+        allowed_shortcuts: Iterable[str] = (),
     ):
         self.fast_path = fast_path
+        # Shortcuts the user trusts by exact name (config `allowed_shortcuts`):
+        # `action shortcut.run` of one of them gets the risk check instead of
+        # always asking.
+        self.allowed_shortcuts = tuple(s for s in allowed_shortcuts if isinstance(s, str) and s.strip())
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -863,7 +876,39 @@ class SafetyGate:
             return Verdict("confirm", "starts another Work For Me agent")
         return None
 
+    def action_rules(self, cmd: Command) -> Verdict | None:
+        """The rules for an app action line: deny rules on its free text, and
+        the actions that always ask."""
+        name, params = cmd.args.get("name", ""), cmd.args.get("params") or {}
+        a = actions.spec(name)
+        if a is None:
+            return Verdict("deny", "unknown app action")
+        for text in actions.word_values(name, params):
+            v = self.text_rules(text)
+            if v is not None:
+                return v
+        return self.action_asks(cmd)
+
+    def action_asks(self, cmd: Command) -> Verdict | None:
+        """An action that always asks: a Shortcut the user did not allow by
+        name (its steps are a program the gate cannot read), joining a
+        meeting."""
+        if cmd.verb != "action":
+            return None
+        a = actions.spec(cmd.args.get("name", ""))
+        if a is None or a.gate != actions.CONFIRM:
+            return None
+        params = cmd.args.get("params") or {}
+        if a.name == "shortcut.run":
+            shortcut = params.get("name", "")
+            if actions.shortcut_allowed(shortcut, self.allowed_shortcuts):
+                return None
+            return Verdict("confirm", f"{a.reason}: {quote(shortcut[:80])}")
+        return Verdict("confirm", a.reason)
+
     def rule_check(self, cmd: Command, held: Iterable[str] = ()) -> Verdict | None:
+        if cmd.verb == "action":
+            return self.action_rules(cmd)
         if cmd.verb in TEXT_VERBS:
             text = cmd.args["text"]
             v = self.text_rules(text)
@@ -901,6 +946,9 @@ class SafetyGate:
             # A held key goes down like a press (public #332); a modifier or a
             # navigation key alone does nothing.
             return not cmd.args.get("modifier") and cmd.args.get("key") not in SAFE_KEYS
+        if cmd.verb == "action":
+            a = actions.spec(cmd.args.get("name", ""))
+            return self.mode != "off" and (a is None or a.gate != actions.ALLOW)
         if self.mode == "off" or cmd.verb not in CHECK_VERBS:
             return False
         if cmd.verb == "press":
@@ -1115,6 +1163,10 @@ class SafetyGate:
             if closes:
                 # Quit and close shortcuts ask even with confirmations off.
                 return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
+            shortcut = self.action_asks(cmd)
+            if shortcut is not None and cmd.args.get("name") == "shortcut.run":
+                # So does a Shortcut the user did not allow by name.
+                return Verdict("confirm", shortcut.reason, v.risk, v.decision_ms, v.backend)
             return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
         return v
 

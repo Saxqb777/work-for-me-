@@ -1,0 +1,16 @@
+{
+  "id": "finder",
+  "name": "Finder",
+  "apps": [
+    "Finder"
+  ],
+  "lines": [
+    "Go to any folder: cmd+shift+g, type the path (~/Documents), return.",
+    "Home: cmd+shift+h. Downloads: cmd+option+l. Desktop: cmd+shift+d. Applications: cmd+shift+a.",
+    "New window: cmd+n. New folder: cmd+shift+n. Rename the selected item: return.",
+    "Quick Look the selected file: space. Open it: cmd+o. Views: cmd+1 icons, cmd+2 list, cmd+3 columns, cmd+4 gallery."
+  ],
+  "action_lines": [
+    "action finder.reveal path=\"~/...\" shows a file selected in Finder; action finder.open_folder path=\"~/...\" opens a folder."
+  ]
+}

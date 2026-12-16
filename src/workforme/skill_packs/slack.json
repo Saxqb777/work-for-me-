@@ -1,0 +1,13 @@
+{
+  "id": "slack",
+  "name": "Slack",
+  "apps": [
+    "Slack"
+  ],
+  "lines": [
+    "Jump to a channel or a person: cmd+k, type the name, return.",
+    "In the message box return sends; shift+return starts a new line.",
+    "Up arrow in an empty message box edits your last message.",
+    "All unreads: cmd+shift+a. Threads: cmd+shift+t."
+  ]
+}

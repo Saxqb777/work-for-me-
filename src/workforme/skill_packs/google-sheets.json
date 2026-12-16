@@ -1,0 +1,17 @@
+{
+  "id": "google-sheets",
+  "name": "Google Sheets",
+  "apps": [],
+  "web": [
+    "google sheets",
+    "google sheet",
+    "spreadsheet"
+  ],
+  "lines": [
+    "Google Sheets runs in the browser. Type into the selected cell; return confirms and moves down, tab moves right, escape cancels.",
+    "Formulas start with = (=SUM(A1:A10)). Edit what is in the selected cell: return.",
+    "Go to a cell: click the Name box at the top left (it shows the cell address), type B12, return.",
+    "cmd+down, cmd+up, cmd+left or cmd+right jumps to the edge of the data; cmd+shift+down selects on the way.",
+    "cmd+/ lists every shortcut. Sheets saves on its own."
+  ]
+}

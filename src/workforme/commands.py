@@ -23,6 +23,9 @@ One command per line; a line is executed as soon as its newline arrives.
                                                      card on the overlay, see
                                                      draw.py; an `ink ` prefix
                                                      is accepted)
+    action mail.compose to="..." subject="..."      (an app action from the
+                                                     fixed catalog in
+                                                     actions.py; Mac app only)
 
 Coordinates are screenshot pixels. Element lines are valid only when the
 parser has the element table the model was shown (`elements=`); the id must
@@ -38,7 +41,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Union
 
-from . import draw
+from . import actions, draw
 from .act.keys import MODIFIERS, normalize_key, parse_combo
 from .open_links import link_error
 
@@ -65,6 +68,7 @@ VERBS = {
     "open",
     "ink",
     "copy",
+    "action",
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double",
@@ -85,7 +89,7 @@ VERB_ALIASES = {
 # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
 # `focus #N`). They act on an accessibility element by its id in the table.
 ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
-MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"} | ELEMENT_VERBS
+MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy", "action"} | ELEMENT_VERBS
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # Mouse drawing in one turn, enforced by the brain where lines run (not only
 # said in the prompt): at most this many strokes (a `drag` line, or a `hold
@@ -354,6 +358,22 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+def _action_line(verb_word: str, rest: str, raw: str, index: int) -> Parsed | None:
+    """`action NAME key="value" ...` (actions.py). Prose that happens to start
+    with the word ("Action items: ...", "Action plan") is not a command."""
+    first = rest.split(None, 1)[0] if rest.split() else ""
+    if not actions.NAME_RE.fullmatch(first.lower()):
+        return None
+    try:
+        spec, params = actions.parse(rest)
+    except actions.ActionError as exc:
+        if verb_word[0].isupper() and actions.spec(first.lower()) is None:
+            return None
+        return Rejected(raw=raw, reason=str(exc), index=index)
+    line = actions.format_line(spec.name, params)
+    return Command("action", {"name": spec.name, "params": params}, line, index, source=raw if raw != line else None)
+
+
 def parse_line(
     line: str, *, width: int | None = None, height: int | None = None, index: int = 0, elements=None
 ) -> Parsed | None:
@@ -410,6 +430,9 @@ def parse_line(
         if label is None:
             return bad('point X Y takes an optional quoted label: point X Y "label"')
         return Command("point_at", {"x": xy[0], "y": xy[1], "label": label}, raw, index)
+
+    if verb == "action":
+        return _action_line(verb_word, rest, raw, index)
 
     if verb in INK_VERBS:
         return draw.parse(verb, verb_word, rest, raw, index, in_bounds, (width, height), elements, Command)

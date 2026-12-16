@@ -115,6 +115,7 @@ class WireGate(SafetyGate):
             confirmations=getattr(session, "confirmations", True),
             platform=getattr(session, "platform", None),
             fast_path=cfg.risk_fast_path,
+            allowed_shortcuts=getattr(cfg, "allowed_shortcuts", ()) or (),
         )
 
         self.held = session.held
@@ -346,6 +347,11 @@ RECOVERY_HINTS = {
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
+    "action_app_missing": "that app is not installed on this Mac. Do the step another way, or tell the user with say.",
+    "action_not_found": "the action found nothing by that name (a Shortcut, song, list, calendar, file or folder). "
+    "Check the exact name on screen, or do the step by hand.",
+    "action_invalid": "the client refused the action's values. Fix them, or do the step by hand.",
+    "action_unknown": "this version of the app does not know that action. Do the step by hand.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and ask the user to switch to Drive mode.",
@@ -455,6 +461,8 @@ class SessionBrain(Brain):
             return
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
+        if self.refuses_action(cmd, timing, assessment):
+            return  # this client runs no app actions: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
             return  # past this turn's mouse-drawing limit: no command id, the run goes on next turn
         if not s.local:
