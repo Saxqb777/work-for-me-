@@ -13,7 +13,16 @@ from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
+from ..commands import (
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    Command,
+    describe_command,
+    parse_line,
+    quote,
+)
 from ..elements import _clean_text
 from ..act.keys import normalize_key
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
@@ -230,6 +239,65 @@ def scripted(spec: str | None) -> bool:
     return (spec or "").partition(":")[0].strip().lower() in SCRIPTED_VENDORS
 
 
+# Web page elements (browser/page.py): the extension acts on them in the page
+# itself. The ink colour marks where it acts (the overlay draws no pointer
+# there: nothing moves the real mouse).
+WEB_INK = "#2140B8"
+WEB_ACT_TIMEOUT_S = 5.0
+WEB_ACTIONS = {"el_press": "press", "el_type": "type", "el_focus": "focus"}
+WEB_ERRORS = {
+    "stale_target": "stale_target",
+    "element_disabled": "element_disabled",
+    "secure_field": "bad_command: Work For Me never types into or reads a password field; ask the user to fill it in",
+    "not_editable": "not_editable",
+    "use_type": "use_type",
+    "no_option": "bad_command: that list has no option with that text; use an option the page shows",
+}
+
+
+def web_show_line(cmd, frame):
+    """`point #N` or a drawing on a web element as the same line at the
+    element's place in frame pixels: the client has no such table and draws
+    by coordinates instead. None for a shape with no coordinate form here."""
+    el = cmd.args["element"]
+    w, h = frame.width, frame.height
+
+    def cx(v):
+        return max(0, min(w - 1, int(v)))
+
+    def cy(v):
+        return max(0, min(h - 1, int(v)))
+
+    x, y = cx(el["x"]), cy(el["y"])
+    ew, eh = max(1, min(el["w"], w - x)), max(1, min(el["h"], h - y))
+    mx, my = cx(el["x"] + el["w"] // 2), cy(el["y"] + el["h"] // 2)
+    if cmd.verb == "el_point":
+        label = cmd.args.get("label") or ""
+        raw = f"point {mx} {my}" + (f" {quote(label)}" if label else "")
+        return Command("point_at", {"x": mx, "y": my, "label": label}, raw, cmd.index, source=cmd.raw)
+    verb = draw.base_verb(cmd.verb)
+    args = {k: v for k, v in cmd.args.items() if k not in ("el", "element", "table", "ax_only")}
+    if verb in ("box", "highlight", "ellipse"):
+        args.update(x=x, y=y, w=ew, h=eh)
+    elif verb == "circle":
+        args.update(x=mx, y=my, r=max(4, max(el["w"], el["h"]) // 2 + 4))
+    elif verb == "step":
+        args.update(x=x, y=y)
+    elif verb in ("label", "card", "answer"):
+        args.update(x=x, y=cy(el["y"] + el["h"] + 4))
+    elif verb == "arrow":
+        end_x = cx(el["x"] - 4) if el["x"] >= 60 else cx(el["x"] + el["w"] + 4)
+        start_x = cx(end_x - 120) if el["x"] >= 60 else cx(end_x + 120)
+        args.update(x1=start_x, y1=cy(my - 60), x2=end_x, y2=my)
+        if (args["x1"], args["y1"]) == (args["x2"], args["y2"]):
+            return None
+    else:
+        return None
+    out = Command(verb, args, "", cmd.index, source=cmd.raw)
+    out.raw = draw.format_line(out)
+    return out
+
+
 class WireSink(Executor):
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
@@ -259,6 +327,9 @@ class WireSink(Executor):
                 s.last_scroll = (s.clock.now(), cmd.args["dx"], cmd.args["dy"])
             return res
         s.validate_mode(s.mode)
+        page = getattr(s, "page", None)
+        if cmd.verb in ELEMENT_REF_VERBS and page is not None and (web := page.lookup(cmd.args.get("table"))):
+            return await self.web(cmd, frame, web)
         if stale(cmd, frame, s.ring.newest(), s.clock.now()):
             return ExecResult(cmd, error="stale_target")
         if cmd.verb == "inspect":
@@ -334,6 +405,52 @@ class WireSink(Executor):
             journal.record(undo.entry_for(s, cmd, result.opened_app))
         return result
 
+    async def web(self, cmd, frame, web):
+        """An element line on a web page table: the browser extension acts on
+        the element in the page (it re-reads it first and refuses a changed
+        one with stale_target); `point #N` and drawings go to the client as
+        the same line at the element's place."""
+        s = self.s
+        if cmd.verb not in WEB_ACTIONS:
+            shown = web_show_line(cmd, frame)
+            if shown is None:
+                return ExecResult(
+                    cmd, error=f"bad_command: on a web page, draw {draw.base_verb(cmd.verb)} at coordinates"
+                )
+            res = await self.execute(shown, frame)
+            res.command = cmd
+            return res
+        n = cmd.args["el"]
+        if n not in web.css:
+            return ExecResult(cmd, error="stale_target")
+        el = cmd.args["element"]
+        decided = s.clock.now()
+        await s.label("Working")
+        if self.stopping():
+            return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+        with suppress(Exception):  # feedback only
+            pad = 4
+            box = dict(x=el["x"] - pad, y=el["y"] - pad, w=el["w"] + 2 * pad, h=el["h"] + 2 * pad)
+            await s.emit("ink.draw", shape="circle", params=box, color=WEB_INK, ttl_ms=900)
+        if self.stopping():
+            return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+        data = dict(table=web.ext_table, n=n, action=WEB_ACTIONS[cmd.verb], dry_run=s.mode == "dry-run")
+        if cmd.verb == "el_type":
+            data["text"] = cmd.args["text"]
+        reply = await web.conn.request("act", timeout=WEB_ACT_TIMEOUT_S, **data)
+        if not isinstance(reply, dict):
+            return ExecResult(cmd, error="no acknowledgement from the browser extension")
+        if reply.get("ok") is not True:
+            error = reply.get("error") if isinstance(reply.get("error"), str) else ""
+            return ExecResult(
+                cmd, error=WEB_ERRORS.get(error) or f"browser_extension: {_clean_text(error) or 'failed'}"
+            )
+        acked = s.clock.now()
+        if cmd.verb in MUTATING:
+            s.acted.append((acked, cmd.verb, cmd.raw))
+            s.action_times.append(dict(line=cmd.raw, frame_t=frame.t, decided_t=decided, posted_t=acked, acked_t=acked))
+        return ExecResult(cmd, posted_t=acked)
+
 
 # Client refusals the planner can work around. Nothing was posted for any of
 # them, so another turn is safe. A safety denial, a failed post or anything
@@ -353,6 +470,8 @@ RECOVERY_HINTS = {
     "Check the exact name on screen, or do the step by hand.",
     "action_invalid": "the client refused the action's values. Fix them, or do the step by hand.",
     "action_unknown": "this version of the app does not know that action. Do the step by hand.",
+    "use_type": 'that is a list on a web page: choose an option with type #N "option text".',
+    "not_editable": "that web page element takes no text: press it, or type into a text field.",
     "background_focus": "focusing that element would bring its app to the front, which Background mode never "
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and ask the user to switch to Drive mode.",

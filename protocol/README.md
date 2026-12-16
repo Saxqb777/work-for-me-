@@ -105,3 +105,10 @@ checked on the live element table and through the safety gate with its
 confirmations; elsewhere, or when a step no longer matches, the planner does
 the rest. These replies come back as a `say` and a finished task with origin
 `model`, so a client's own memory never copies them.
+
+## Other endpoints
+
+- `/v1/browser`: the browser extension's link (`clients/browser-extension`).
+  Its own small protocol, documented in `clients/browser-extension/PROTOCOL.md`;
+  it changes nothing here. Only a `chrome-extension://` origin on loopback gets
+  in, and `/v1/session` refuses every request that carries an `Origin`.

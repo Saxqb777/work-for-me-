@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Work For Me</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="form">FORM B-1 &middot; BROWSER LINK</div>
+    <h1>Work For Me</h1>
+  </header>
+
+  <section class="row">
+    <span class="label">Status</span>
+    <span id="status" class="chip">Checking</span>
+  </section>
+  <p id="detail" class="detail" hidden></p>
+
+  <section id="pair" hidden>
+    <ol class="steps">
+      <li>Get a pairing code from Work For Me (Settings, Browser), or run <code>workforme browser pair</code> in Terminal.</li>
+      <li>Type the 8-character code here.</li>
+    </ol>
+    <label class="field">
+      <span class="label">Code</span>
+      <input id="code" autocomplete="off" spellcheck="false" maxlength="11" placeholder="ABCD-EFGH">
+    </label>
+    <label class="field">
+      <span class="label">Port</span>
+      <input id="port" inputmode="numeric" maxlength="5" value="8765">
+    </label>
+    <button id="pairButton" class="primary">Pair this browser</button>
+  </section>
+
+  <section id="paired" hidden>
+    <div class="row"><span class="label">Paired as</span><span id="device"></span></div>
+    <button id="forget">Unpair this browser</button>
+  </section>
+
+  <details>
+    <summary>What it can see</summary>
+    <ul class="notes">
+      <li>Only when Work For Me asks, during a task you started: the buttons, links and fields shown in the tab in front, with their names and the text in them.</li>
+      <li>Never password fields, and never the numbers in card fields.</li>
+      <li>It talks only to Work For Me on this Mac (127.0.0.1). Nothing goes anywhere else.</li>
+    </ul>
+  </details>
+  <script src="popup.js"></script>
+</body>
+</html>

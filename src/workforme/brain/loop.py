@@ -1682,6 +1682,7 @@ class Brain:
             space=self.space,
             elements=table.lines(self.space) if table else None,
             elements_truncated=bool(table and table.truncated),
+            elements_source=self._elements_source(table),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
             skill_packs=self.skills.for_app(self.notes_app(), self.task, self.cfg.actions) if self.skills else None,
@@ -1982,6 +1983,13 @@ class Brain:
         if not known:
             self._changing_areas = (self._changing_areas + [list(rect)])[-16:]
         return known
+
+    def _elements_source(self, table) -> str | None:
+        """Where this turn's table came from when it is not the app's
+        accessibility tree (a web page: browser/page.py), else None."""
+        label = getattr(self.elements, "label", None)
+        out = label(table) if table is not None and callable(label) else None
+        return out if isinstance(out, str) else None
 
     async def _same_elements(self, f: Frame, base: Frame | None) -> bool:
         """True when the accessibility table read for frame `f` is the one

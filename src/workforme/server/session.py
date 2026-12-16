@@ -41,6 +41,7 @@ from ..tasks import TaskStore, teach
 from ..tasks.routines import Recording
 from ..jsonstore import StoreError
 from ..memory import MemoryBook, MemoryBookError, apply_command, parse_command as memory_command
+from ..browser.page import PageSource, SessionElements
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
@@ -230,7 +231,7 @@ MAX_TALK_S = 120
 
 
 class Session:
-    def __init__(self, cfg, ws=None, task_ids=None):
+    def __init__(self, cfg, ws=None, task_ids=None, browser=None):
         self.ws = ws
         self.local = ws is None
         self.cfg = cfg
@@ -333,6 +334,13 @@ class Session:
         self.ax_windows = []  # target window rects from the last ax.result, frame px
         self.ax_frame = None  # [w, h] of the frame those rects belong to
         self.elements = ElementStore()  # accessibility element tables (ax.elements)
+        # The brain's browser extension bridge (Hub): while an extension serves
+        # the browser this session acts in, its page is the element table.
+        self.page = (
+            PageSource(browser, self.browser_app, self.frame_for_seq, lambda: self.displays, self.browser_frontmost)
+            if browser is not None
+            else None
+        )
         # Acting modes: earlier tasks and how they ended, oldest first, so
         # "make it bigger" or "go back to the game" means something. Part of
         # the user's Memory: kept only while memory is on (memory.set with
@@ -408,6 +416,31 @@ class Session:
         future = self.pending.get(key)
         if future and not future.done():
             future.set_result(value)
+
+    def browser_app(self):
+        """The app whose web page may be the element table: the target app,
+        else the app the client reports in front (PageSource keeps only
+        known browsers)."""
+        if self.target_app:
+            return self.target_app
+        front = self.state.get("frontmost_app")
+        return front if isinstance(front, str) else None
+
+    def browser_frontmost(self):
+        """The app browser_app() names is the one in front."""
+        return not self.target_app or self.state.get("frontmost_app") == self.target_app
+
+    def frame_for_seq(self, seq):
+        return next((f for f in reversed(self.ring.latest(self.cfg.ring_size)) if f.seq == seq), None)
+
+    def element_source(self):
+        """What a task's planner reads elements from: the client's
+        accessibility tables (a client bound to a target app), and the web
+        page while the browser extension serves the browser in use."""
+        ax = self.elements if self.target_app and not self.local else None
+        if self.page is None or self.local:
+            return ax
+        return SessionElements(ax, self.page)
 
     def validate_mode(self, mode):
         if mode not in MODES or mode not in self.modes:
@@ -909,7 +942,7 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
+            elements=self.element_source(),
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             skills=(
                 SkillPacks.in_data_dir(cfg.data_dir)

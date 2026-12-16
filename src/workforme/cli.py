@@ -1404,6 +1404,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_feature_parsers(sub)  # schedules, phone
 
+    browser = sub.add_parser("browser", help="the browser extension: pair Chrome, Edge, Brave or Arc with this brain")
+    browser.add_argument("--config", help="TOML config path")
+    browser.add_argument("--json", action="store_true", help="one JSON object (WorkForMe.app reads it)")
+    bsub = browser.add_subparsers(dest="browser_cmd")
+    bsub.add_parser("status", help="paired browsers and any waiting pairing code (the default)")
+    bsub.add_parser("pair", help="make a one-time code to type into the extension (valid 5 minutes)")
+    bsub.add_parser("cancel", help="cancel a waiting pairing code")
+    bu = bsub.add_parser("unpair", help="forget one paired browser (by id) or, with no id, all of them")
+    bu.add_argument("device", nargs="?")
+    browser.set_defaults(func=cmd_browser)
+
     memory = sub.add_parser("memory", help="the memory book: people and facts Work For Me remembers for you")
     memory.add_argument("--config", help="TOML config path")
     memory.add_argument("--json", action="store_true", help="one JSON object (WorkForMe.app reads it)")
@@ -1749,6 +1760,69 @@ def cmd_routines(args) -> int:
             print(f"- {r.name}: {r.template}  (say {r.usage()}; {r.runs} runs)")
             print(f"    {r.summary()}")
         print(f"(stored in {book.path})")
+    return 0
+
+
+def cmd_browser(args) -> int:
+    """`workforme browser`: pairings for the browser extension
+    (clients/browser-extension). With --json, one ASCII JSON object for
+    WorkForMe.app: {ok, error, code, expires_in, removed, devices, pairing}."""
+    from .browser.store import PAIR_TTL_S, BrowserStore, BrowserStoreError, shown_code
+
+    as_json = getattr(args, "json", False)
+    out = {"ok": True, "error": None, "code": None, "expires_in": None, "removed": None, "devices": [], "pairing": None}
+    try:
+        cfg = _config_from_args(args)
+    except ConfigError as exc:
+        if not as_json:
+            raise
+        out.update(ok=False, error=f"The brain's config file has an error, so browsers cannot be paired: {exc}")
+        print(json.dumps(out, ensure_ascii=True))
+        return 2
+    store = BrowserStore.in_data_dir(cfg.data_dir)
+    action = args.browser_cmd or "status"
+    try:
+        match action:
+            case "pair":
+                code, _ = store.start_pairing()
+                out.update(code=shown_code(code), expires_in=int(PAIR_TTL_S))
+            case "cancel":
+                store.cancel_pairing()
+            case "unpair":
+                out["removed"] = store.unpair(args.device)
+                if args.device and not out["removed"]:
+                    out.update(ok=False, error=f"no paired browser with id {args.device}")
+    except BrowserStoreError as exc:
+        out.update(ok=False, error=str(exc))
+    try:
+        status = store.status()
+        out.update(devices=status["devices"], pairing=status["pairing"])
+    except BrowserStoreError as exc:
+        out.update(ok=False, error=out["error"] or str(exc))
+    if as_json:
+        print(json.dumps(out, ensure_ascii=True))
+        return 0 if out["ok"] else 1
+    if not out["ok"]:
+        print(f"error: {out['error']}", file=sys.stderr)
+        return 2
+    if action == "pair":
+        minutes = int(PAIR_TTL_S) // 60
+        print(f"pairing code: {out['code']}  (type it into the Work For Me extension within {minutes} minutes)")
+        return 0
+    if action == "unpair":
+        print(f"unpaired {out['removed']} browser(s)")
+        return 0
+    if action == "cancel":
+        print("no pairing code is waiting now")
+        return 0
+    if not out["devices"]:
+        print("no paired browsers yet: workforme browser pair, then type the code into the extension")
+    for d in out["devices"]:
+        state = "connected" if d["connected"] else "not connected"
+        print(f"{d['id']}  {d['name']}  ({state})")
+    if out["pairing"]:
+        print(f"a pairing code is waiting ({out['pairing']['expires_in']} s left)")
+    print(f"(stored in {store.path}; the extension connects to the brain on 127.0.0.1 only)")
     return 0
 
 
