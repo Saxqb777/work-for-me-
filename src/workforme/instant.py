@@ -18,6 +18,11 @@
                                   (a little more: half of it)
     another page | one more page -> the same scroll again within 15 s, else one page down
 
+Matched first, by the session (undo.py): "undo that", "undo the last 3 steps",
+"undo what you did", "take that back" undo Work For Me's own steps from its
+journal, where that is safe. Bare "undo", and "undo that" when Work For Me
+changed nothing in the last few minutes, stay cmd+z above.
+
 A match becomes ordinary command lines. The session runs them through the
 safety gate and its mode (dry-run, background, drive) exactly like lines a
 model wrote. Anything else, including a phrase that only looks like one of

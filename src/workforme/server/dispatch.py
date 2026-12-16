@@ -7,7 +7,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import draw
+from .. import draw, undo
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
@@ -318,6 +318,11 @@ class WireSink(Executor):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
+        journal = getattr(s, "journal", None)
+        dry = s.mode == "dry-run" or (isinstance(observed, dict) and observed.get("via") == "dry-run")
+        if cmd.verb in MUTATING and journal is not None and not dry:
+            # "undo that" (undo.py): what really ran, with the app and focus it ran in.
+            journal.record(undo.entry_for(s, cmd, result.opened_app))
         return result
 
 

@@ -15,7 +15,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from .. import draw, instant
+from .. import draw, instant, undo
 from ..app_notes import AppNotes
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
@@ -289,6 +289,8 @@ class Session:
         # Accessibility access (client.state frames_held). Turns and Live
         # actions wait: the newest frame may be stale.
         self.frames_held: tuple[str, float] | None = None
+        # The input lines this session really ran, for "undo that" (undo.py).
+        self.journal = undo.Journal()
         # The brain's half of the owner proof (Hub.owner_proof), sent back in
         # session.created so the app knows this is the brain it started.
         self.owner_proof = None
@@ -896,7 +898,7 @@ class Session:
         # ax_focus (app text: a name and dialog text) is for the safety gate
         # only; the planner sees the app through the screenshot and the
         # element table. drive_consent is not the planner's business either.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
+        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent", "user_input")}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
         if planning and self.memory:
@@ -969,6 +971,12 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
+        # "undo that", "undo the last 3 steps": Work For Me's own recent
+        # steps, inverted where that is safe (undo.py). "undo that" with
+        # nothing in the journal stays the app's own cmd+z below.
+        if routine is None and key is None and provider is None and (req := undo.match(text)) is not None:
+            if req.explicit or self.journal.recent(self.clock.now()):
+                return self.start_undo(text, req, mode, decider, user=user)
         if routine is None and key is None and provider is None:
             # Browser shortcuts need the app input goes to: the target, else
             # the app the client reports in front (None when it does not say).
@@ -991,6 +999,9 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        if hint := self.journal.hint(text, self.clock.now()):
+            b.hints.append(hint)
+            b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
@@ -1205,6 +1216,104 @@ class Session:
         finally:
             if self.telemetry:
                 self._log_instant(intent.kind, status, b.timings if b else ())
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
+
+    def start_undo(self, text, req, mode=None, decider=None, user=False):
+        """Undo Work For Me's own recent steps as a task of its own (undo.py)."""
+        self.mode = mode or self.mode
+        t = self.tasks.add(text, activate=True)
+        if user:
+            self.user_tasks.add(t.id)
+        if self.telemetry:
+            self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant="undo")
+        self.stopped.discard(t.id)
+        self.current = t.id
+        self.job = asyncio.create_task(self.run_undo(t, req, decider))
+        return self.describe(t)
+
+    async def run_undo(self, t, req, decider=None):
+        """One step at a time, newest first: plan its inverse against the
+        newest client state, run it through the gate, wait for the state to
+        settle, then the next. Stops at the first step it cannot undo, at a
+        gate refusal and at a No."""
+        done, stopped, at = [], None, None
+        status = "stopped"
+        try:
+            async with asyncio.timeout(self.cfg.max_seconds):
+                entries = self.journal.pick(req, self.clock.now())
+                if not entries:
+                    stopped = "Work For Me has not changed anything in the last few minutes"
+                elif self.mode in ("dry-run", "guide"):
+                    stopped = "switch to Background or Drive to undo; this mode never acts"
+                else:
+                    await self.fresh()
+                    b = self.brain(decider=decider, model=NoModel())
+                    if (why := await b._wait_frames()) is not None:
+                        raise instant.InstantError(f"Nothing was undone: the app stopped sending the screen ({why}).")
+                    if self.ring.newest() is None and await self.ring.wait_first() is None:
+                        raise instant.InstantError("No screen frame yet: Work For Me needs Screen Recording to act.")
+                    await self.publish_tasks()
+                    mac = resolve_platform(self.platform) == "macos"
+                    for e in entries:
+                        app, focus = undo.now_state(self)
+                        elements = None
+                        if e.verb in ("type", "el_type") and "ax.query" in self.capabilities and not self.local:
+                            elements = await self.ax_query()
+                        inv = undo.inverse(
+                            e, app=app, focus=focus, newest=self.journal.is_newest(e), now=self.clock.now(),
+                            elements=elements, mac=mac,
+                        )  # fmt: skip
+                        if inv.skip:
+                            self.journal.drop(e)
+                            continue
+                        if inv.lines is None:
+                            stopped, at = inv.what, e.raw
+                            break
+                        before = len(b.timings)
+                        self.journal.paused = True
+                        try:
+                            await b.raw(inv.lines)
+                        finally:
+                            self.journal.paused = False
+                        ran = b.timings[before:]
+                        failed = [m for m in ran if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+                        if failed or len(ran) < len(inv.lines):
+                            stopped, at = "it was not confirmed, or the safety check stopped it, so I left it", e.raw
+                            break
+                        self.journal.drop(e)
+                        done.append(inv.what)
+                        await asyncio.sleep(undo.STATE_SETTLE_S)  # the next step sees the new state
+            status = "done" if not stopped else "stopped"
+            text = undo.summary(done, stopped, at)
+            self.tasks.note(text, t.id)
+            if stopped and not done:
+                self.stopped.add(t.id)
+            await self.emit("say", text=text)
+        except AgentActing as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code=acting_code(exc), message=str(exc))
+        except instant.InstantError as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code="instant", message=str(exc))
+        except TimeoutError:
+            status = "timeout"
+            self.stopped.add(t.id)
+            self.tasks.note("Task exceeded its time limit", t.id)
+            await self.emit("error", code="timeout", message="Task exceeded its time limit")
+        except asyncio.CancelledError:
+            await self._cancelled_job(t)
+            raise
+        except Exception as exc:
+            status = "error"
+            await self.task_crashed(t, exc)
+        finally:
+            if self.telemetry:
+                self.telemetry.event("run_done", status=status, summary="undo", turns=0, commands=len(done))
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()
