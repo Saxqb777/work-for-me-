@@ -56,6 +56,9 @@ class Executor:
         if cmd.verb == "copy" and self.live:
             res.error = "copy needs the Work For Me app client"
             return res
+        if cmd.verb == "action" and self.live:
+            res.error = "action needs the Work For Me app client"
+            return res
         if cmd.verb not in INPUT_VERBS:
             res.posted_t = self.clock.now()
             return res

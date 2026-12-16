@@ -824,6 +824,20 @@ class Session:
                 await self.emit("task.updated", **data)
                 self._published_tasks[t.id] = version
 
+    def runs_actions(self, guide=False):
+        """App actions (`action mail.compose ...`) go to this client: the Mac
+        app says it runs them (capability `actions`), the config allows them,
+        and the session is neither Guide (never acts) nor Private mode (one
+        shared app: an action would reach other apps)."""
+        return (
+            "actions" in self.capabilities
+            and bool(getattr(self.cfg, "app_actions", True))
+            and not self.local
+            and not guide
+            and not self.private_capture
+            and resolve_platform(self.platform) == "macos"
+        )
+
     @property
     def private_capture(self):
         """Frames show only the target app's windows (Private mode)."""
@@ -885,6 +899,7 @@ class Session:
                 # draws (capability `draw`) gets shapes, cards and ink.
                 draw="draw" in self.capabilities and not self.local,
                 draw_visible="draw.visible" in self.capabilities and not self.local,
+                actions=self.runs_actions(guide),
             ),
         )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
