@@ -149,6 +149,20 @@ SECTIONS = (
                 vs="wfm-speed-baseline",
                 watch=(("search", "action_ms"), ("click", "action_ms"), ("answer", "answer_ms")),
             ),
+            Step(
+                "wfm-speed-step4-safe-click",
+                "Safe clicks skip the decider",
+                "A turn's first click on a plain button that only finds, shows or moves around (Search, Back, "
+                "Settings), a tab or a disclosure triangle, in a known app that is not a browser, with a sure hit "
+                "test, takes the gate's fast path. Send, delete, pay, credential and unknown names still ask.",
+                vs="wfm-speed-step1-claude-cache",
+                watch=(
+                    ("click", "action_ms"),
+                    ("click", "done_ms"),
+                    ("click", "model_frames"),
+                    ("search", "action_ms"),
+                ),
+            ),
         ),
     ),
     Section(

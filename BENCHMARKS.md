@@ -228,6 +228,25 @@ Claude is the default planner; its system prompt is sent as a cached block and t
 - `click` action p50: 2447 ms before, 2447 ms now.
 - `answer` answer p50: 2104 ms before, 2110 ms now.
 
+### Safe clicks skip the decider
+
+A turn's first click on a plain button that only finds, shows or moves around (Search, Back, Settings), a tab or a disclosure triangle, in a known app that is not a browser, with a sure hit test, takes the gate's fast path. Send, delete, pay, credential and unknown names still ask.
+
+`.venv/bin/python scripts/bench_speed.py`: 30 runs per scenario, seed 1; speech to text 300 ms, model 1200 ms to first token, safety decision 400 ms, jitter ±15%; the simulated app acknowledges in 20 ms, sends a frame 150 ms after a change and its element table 100 ms after each frame. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-speed-step4-safe-click.json`](benchmarks/wfm-speed-step4-safe-click.json).
+
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | 521 / 523 | 824 / 864 | 2032 / 2231 | 2052 / 2253 | - | 3034 / 3234 | 1.0 | 4.0 | 30/30 |
+| answer | 521 / 522 | 822 / 860 | - | - | 2104 / 2194 | 2550 / 2640 | 1.0 | 2.0 | 30/30 |
+| scroll | 541 / 542 | 852 / 889 | 852 / 889 | 872 / 909 | - | 874 / 910 | 0.0 | 0.0 | 30/30 |
+| find | 501 / 502 | 817 / 849 | - | 2084 / 2228 | - | 3992 / 4134 | 1.0 | 3.0 | 30/30 |
+| click | 501 / 502 | 803 / 841 | 2028 / 2212 | 2048 / 2233 | - | 2608 / 2793 | 1.0 | 3.0 | 30/30 |
+
+- `click` action p50: 2447 ms before, 2048 ms now.
+- `click` done p50: 2980 ms before, 2608 ms now.
+- `click` frames to model per run: 4.0 before, 3.0 now.
+- `search` action p50: 2054 ms before, 2052 ms now.
+
 ## End of speech
 
 Only the energy endpoint (the hands-free path), no brain: every fixture recording plus two harder cases, fed in the app's chunk size with seeded room noise and a tail of silence. `pause` has a pause inside the request, `trailing` has words after a pause at the end, `scroll+fan` is followed by steady fan noise and `scroll+cough` by a cough. Cut off early counts runs that ended before the speech did; no end counts runs still listening when the tail ran out.
