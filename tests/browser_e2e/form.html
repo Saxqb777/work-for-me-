@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign up test</title></head>
+<body>
+  <h1>Sign up</h1>
+  <p><label>Email <input id="email" type="email" name="email"></label></p>
+  <p><label>Password <input id="pw" type="password" name="pw" value="hunter2-secret"></label></p>
+  <p><label>Shown password <input id="pw2" type="text" name="password_visible" value="hunter3-secret"></label></p>
+  <p><label>Card number <input id="cc" autocomplete="cc-number" value="4111111111111111"></label></p>
+  <p><label>Plan <select id="plan"><option>Free</option><option>Pro</option></select></label></p>
+  <p><label><input type="checkbox" id="terms"> I agree</label></p>
+  <p>
+    <button id="save">Save</button>
+    <button id="rename">Rename save</button>
+    <button id="secret">Hide email</button>
+    <button id="off" disabled>Unavailable</button>
+    <button id="gone" style="display:none">Hidden</button>
+  </p>
+  <div style="position:relative;width:200px">
+    <button id="covered">Covered</button>
+    <div style="position:absolute;inset:0;background:white"></div>
+  </div>
+  <p id="echo">Echo: none</p>
+  <p id="saved">Saved 0</p>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    $("email").addEventListener("input", () => { $("echo").textContent = "Echo: " + $("email").value; });
+    let n = 0;
+    $("save").addEventListener("click", () => { $("saved").textContent = "Saved " + (++n); });
+    $("rename").addEventListener("click", () => { $("save").textContent = "Save draft"; });
+    $("secret").addEventListener("click", () => { $("email").type = "password"; });
+  </script>
+</body>
+</html>
