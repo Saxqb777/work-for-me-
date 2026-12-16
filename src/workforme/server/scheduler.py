@@ -110,7 +110,8 @@ class Scheduler:
                     delay = max(0.5, min(TICK_S, (soonest - self._now()).total_seconds()))
                 next_tick = self._mono() + delay
             try:
-                await asyncio.wait_for(self.wake.wait(), timeout=min(POLL_S, max(0.05, next_tick - self._mono())))
+                async with asyncio.timeout(min(POLL_S, max(0.05, next_tick - self._mono()))):
+                    await self.wake.wait()
             except TimeoutError:
                 pass
 

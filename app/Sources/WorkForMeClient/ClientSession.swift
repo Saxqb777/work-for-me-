@@ -764,11 +764,12 @@ public final class ClientSession {
 
     static let userInputWindow: Double = 5
 
-    /// True when any key, click or mouse move happened in the last few
-    /// seconds (kCGAnyInputEventType). Needs no permission.
+    /// True when the user pressed a key, clicked or moved the mouse in the
+    /// last few seconds (kCGAnyInputEventType). The HID system state counts
+    /// hardware input only, not the events Work For Me posts. Needs no permission.
     static func userInputRecently() -> Bool {
         guard let any = CGEventType(rawValue: ~0) else { return false }
-        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) < userInputWindow
+        return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: any) < userInputWindow
     }
 
     // MARK: - Incoming
