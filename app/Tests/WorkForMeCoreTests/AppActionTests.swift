@@ -82,7 +82,7 @@ import Testing
             == .openFolder(path: "/Users/Shared"))
         let teams = try AppActionPlan.make(AppAction(name: "teams.chat", params: ["to": "a@example.com", "message": "hi & bye"]),
                                            home: home, activate: true)
-        #expect(teams == .url(URL(string: "https://teams.microsoft.com/l/chat/0/0?users=a%40b.co&message=hi%20%26%20bye")!, bundleID: nil))
+        #expect(teams == .url(URL(string: "https://teams.microsoft.com/l/chat/0/0?users=a%40example.com&message=hi%20%26%20bye")!, bundleID: nil))
         let zoom = try AppActionPlan.make(AppAction(name: "zoom.join", params: ["meeting": "123456789"]), home: home, activate: true)
         #expect(zoom == .url(URL(string: "zoommtg://zoom.us/join?action=join&confno=123456789")!, bundleID: AppActionCatalog.zoom))
         let web = try AppActionPlan.make(AppAction(name: "url.open", params: ["url": "https://example.com", "browser": "chrome"]),

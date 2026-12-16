@@ -26,6 +26,8 @@ dependencies = [
   # mcp's Windows-only dependency; pinned so the MSI's hash lock
   # (scripts/brain-lock-windows.txt) holds every wheel it installs.
   "pywin32==312; sys_platform == 'win32'",
+  # Windows has no time zone database for zoneinfo; scheduled tasks need one.
+  "tzdata==2026.6; sys_platform == 'win32'",
   "annotated-types==0.8.0",
   "attrs==26.1.0",
   "cffi==2.1.1",

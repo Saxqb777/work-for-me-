@@ -80,9 +80,9 @@ import Testing
     }
 
     @Test func parsesOtherStatuses() {
-        let up = Data(#"{"status":"up_to_date","message":"WorkForMe is up to date."}"#.utf8)
+        let up = Data(#"{"status":"up_to_date","message":"Work For Me is up to date."}"#.utf8)
         #expect(UpdateCheck.parse(up, current: "0.2.0") == .upToDate("Work For Me is up to date."))
-        let err = Data(#"{"status":"error","error":"The update is not signed by WorkForMe's update key, so it was refused."}"#.utf8)
+        let err = Data(#"{"status":"error","error":"The update is not signed by Work For Me's update key, so it was refused."}"#.utf8)
         #expect(UpdateCheck.parse(err, current: "0.2.0")
             == .failed("The update is not signed by Work For Me's update key, so it was refused.", releases: nil))
         let nokey = Data(#"{"status":"no_key","message":"m","releases_url":"https://github.com/o/workforme/releases"}"#.utf8)

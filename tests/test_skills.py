@@ -4,6 +4,7 @@ can be turned off one by one, and never weaken safety."""
 import asyncio
 import json
 import re
+import sys
 
 import pytest
 
@@ -118,7 +119,8 @@ def test_packs_are_on_until_turned_off_and_back_on(store):
     store.set_enabled("slack", False)
     assert store.matching("Slack") == []
     assert json.loads(store.path.read_text()) == {"version": 1, "disabled": ["slack"]}
-    assert (store.path.stat().st_mode & 0o777) == 0o600
+    if sys.platform != "win32":  # POSIX modes; Windows reports 0o666
+        assert (store.path.stat().st_mode & 0o777) == 0o600
     assert {p["id"]: p["enabled"] for p in store.listing()}["slack"] is False
     store.set_enabled("slack", True)
     assert names(store.matching("Slack")) == ["slack"]

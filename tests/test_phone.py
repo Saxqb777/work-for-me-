@@ -8,6 +8,7 @@ import json
 import os
 import ssl
 import stat
+import sys
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -53,7 +54,8 @@ def test_a_code_pairs_one_device_once_and_only_hashes_are_stored(store):
     assert len(token) >= 40 and device["name"] == "Sam's iPhone"
     text = store.path.read_text()
     assert code not in text and token not in text
-    assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
+    if sys.platform != "win32":  # POSIX modes; Windows reports 0o666
+        assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
     assert store.device_for(token)["id"] == device["id"]
     with pytest.raises(PhoneError, match="no pairing code"):
         store.pair(code, "again", NOW)  # single use
@@ -384,7 +386,9 @@ def test_state_shows_the_current_tasks_steps(store, paired):
 # ------------------------------------------------------------ TLS + server
 def test_certificate_is_private_and_follows_the_address(tmp_path):
     cert, key, fp = tls.ensure(tmp_path, "192.168.1.20")
-    assert stat.S_IMODE(os.stat(key).st_mode) == 0o600 and len(fp.split(":")) == 32
+    assert len(fp.split(":")) == 32
+    if sys.platform != "win32":  # POSIX modes; Windows reports 0o666
+        assert stat.S_IMODE(os.stat(key).st_mode) == 0o600
     assert tls.ensure(tmp_path, "192.168.1.20")[2] == fp  # reused
     assert tls.ensure(tmp_path, "192.168.1.21")[2] != fp  # new address: new certificate
     assert tls.current_fingerprint(tmp_path) is not None

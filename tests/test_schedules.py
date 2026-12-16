@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import stat
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -161,8 +162,9 @@ def test_off_by_default_and_nothing_runs_while_off(store):
 
 def test_file_is_private_and_atomic(store):
     store.add("every day at 9am, x", NOW, PARIS)
-    assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
-    assert stat.S_IMODE(os.stat(store.path.parent).st_mode) == 0o700
+    if sys.platform != "win32":  # POSIX modes; Windows reports 0o666
+        assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(store.path.parent).st_mode) == 0o700
     assert not list(store.path.parent.glob("*.tmp"))
     assert json.loads(store.path.read_text())["version"] == 1
 
