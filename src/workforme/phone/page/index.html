@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F7F8F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151A2E" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Work For Me">
+<meta name="referrer" content="no-referrer">
+<title>Work For Me</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="manifest" href="/manifest.json">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main class="sheet">
+  <header class="masthead">
+    <div class="brand">Work For Me</div>
+    <div class="ticket" id="ticket">Work order</div>
+  </header>
+
+  <section id="pair-view" class="view" hidden>
+    <h1>Pair this phone</h1>
+    <p class="lede">Turn on the phone remote on your Mac, then enter the 8-digit code it shows.</p>
+    <form id="pair-form" class="stack" autocomplete="off">
+      <label class="field">
+        <span class="field-label">Code</span>
+        <input id="pair-code" class="code-input" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required aria-describedby="pair-error">
+      </label>
+      <label class="field">
+        <span class="field-label">Name for this phone</span>
+        <input id="pair-name" maxlength="40" value="iPhone">
+      </label>
+      <button class="button primary" type="submit">Pair</button>
+      <p id="pair-error" class="error" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="main-view" class="view" hidden>
+    <div class="status-row">
+      <span id="status" class="status" data-tone="idle">Connecting</span>
+      <span id="mode" class="mode"></span>
+    </div>
+
+    <section id="confirm" class="confirm" hidden aria-live="assertive">
+      <div class="confirm-head">
+        <span class="confirm-title">Needs your OK</span>
+        <span id="confirm-left" class="confirm-left"></span>
+      </div>
+      <p id="confirm-summary" class="confirm-summary mono"></p>
+      <div class="confirm-actions">
+        <button id="confirm-no" class="button">Don't</button>
+        <button id="confirm-yes" class="button primary">Allow</button>
+      </div>
+    </section>
+
+    <form id="task-form" class="stack job">
+      <label class="field">
+        <span class="field-label">Job</span>
+        <textarea id="task-text" rows="3" maxlength="500" placeholder="Clear my inbox, then open Slack" enterkeyhint="send"></textarea>
+      </label>
+      <div class="row">
+        <button id="stop" class="button" type="button" hidden>Stop</button>
+        <button id="send" class="button primary" type="submit">Send</button>
+      </div>
+      <p id="task-error" class="error" role="alert" hidden></p>
+    </form>
+
+    <section class="block">
+      <h2 id="steps-title">Steps</h2>
+      <ol id="steps" class="steps mono"></ol>
+      <p id="steps-empty" class="empty">No steps yet.</p>
+    </section>
+
+    <section id="preview-block" class="block" hidden>
+      <h2>Screen</h2>
+      <img id="preview" class="preview" alt="Your Mac's screen">
+    </section>
+
+    <section class="block">
+      <h2>Recent</h2>
+      <ul id="tasks" class="tasks"></ul>
+      <p id="tasks-empty" class="empty">Nothing yet.</p>
+    </section>
+
+    <footer class="foot">
+      <span id="device"></span>
+      <button id="unpair" class="link" type="button">Unpair this phone</button>
+    </footer>
+  </section>
+</main>
+</body>
+</html>

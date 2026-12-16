@@ -2,12 +2,13 @@
 
 import base64
 import math
+import time
 import uuid
 from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import draw
+from .. import draw, undo
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
@@ -154,15 +155,19 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
-        )
+        summary = what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")
+        # The phone remote (phone/server.py) shows the open question and may
+        # answer it like the app does: once, with the same yes or no.
+        confirms = getattr(s, "confirms", None)
+        if confirms is not None:
+            confirms[key] = {"summary": summary, "deadline": time.monotonic() + 60}
+        try:
+            approved = await s.request(
+                key, "confirm.request", 60, confirm_id=key, cmd_id=s.cmd_id, summary=summary, countdown_s=60
+            )
+        finally:
+            if confirms is not None:
+                confirms.pop(key, None)
         await s.label("Working")
         return approved is True
 
@@ -318,6 +323,13 @@ class WireSink(Executor):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
+        if (steps := getattr(s, "steps", None)) is not None:  # the phone remote's step list
+            steps.append((s.current, describe_command(cmd)[:160]))
+        journal = getattr(s, "journal", None)
+        dry = s.mode == "dry-run" or (isinstance(observed, dict) and observed.get("via") == "dry-run")
+        if cmd.verb in MUTATING and journal is not None and not dry:
+            # "undo that" (undo.py): what really ran, with the app and focus it ran in.
+            journal.record(undo.entry_for(s, cmd, result.opened_app))
         return result
 
 
