@@ -1,0 +1,16 @@
+{
+  "id": "notion",
+  "name": "Notion",
+  "apps": [
+    "Notion"
+  ],
+  "web": [
+    "notion"
+  ],
+  "lines": [
+    "Search or jump to a page: cmd+p. New page in the desktop app: cmd+n.",
+    "Type / at the start of a line to pick a block type (heading, to-do, table).",
+    "Markdown works while typing: # and a space for a heading, - and a space for a bullet, [] for a to-do.",
+    "Notion saves on its own. Undo: cmd+z."
+  ]
+}

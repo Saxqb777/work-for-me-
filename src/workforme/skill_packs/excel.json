@@ -1,0 +1,14 @@
+{
+  "id": "excel",
+  "name": "Microsoft Excel",
+  "apps": [
+    "Microsoft Excel"
+  ],
+  "lines": [
+    "Type into the selected cell; return confirms and moves down, tab confirms and moves right, escape cancels the edit.",
+    "Formulas start with = (=SUM(A1:A10)). Edit what is in the selected cell: control+u, or click the formula bar.",
+    "Go to a cell: control+g, type its address (B12), return. Or click the Name Box left of the formula bar.",
+    "cmd+down, cmd+up, cmd+left or cmd+right jumps to the edge of the data; cmd+shift+down selects on the way.",
+    "Save: cmd+s. Undo: cmd+z."
+  ]
+}

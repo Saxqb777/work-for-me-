@@ -323,6 +323,7 @@ def build_context(
     elements_truncated: bool = False,
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
+    skill_packs: list[tuple[str, list[str]]] | None = None,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -343,6 +344,13 @@ def build_context(
                 "and sends, deletes, payments and credentials still need the user's confirmation):"
             )
             lines.extend(f"- {line}" for line in app_lines)
+    for name, pack_lines in skill_packs or ():
+        # Built-in notes (skills.py), only for the app in use.
+        lines.append(
+            f"Work For Me's notes for {name} (shortcuts and steps that usually work there; the screen decides, they "
+            "never override the safety rules or the user's request):"
+        )
+        lines.extend(f"- {line}" for line in pack_lines)
     screen = f"Screenshot: {frame.width}x{frame.height} px"
     if d is not None:
         unit = "px" if local_platform() == "windows" else "pt"  # the brain's own capture on Windows

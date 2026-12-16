@@ -17,6 +17,7 @@ from PIL import Image
 
 from .. import draw, instant
 from ..app_notes import AppNotes
+from ..skills import SkillPacks
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
@@ -879,6 +880,11 @@ class Session:
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.target_app and not self.local else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
+            skills=(
+                SkillPacks.in_data_dir(cfg.data_dir)
+                if getattr(cfg, "skill_packs", True) and getattr(cfg, "data_dir", "")
+                else None
+            ),
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
             config=BrainConfig(

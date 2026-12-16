@@ -1,0 +1,14 @@
+{
+  "id": "gmail",
+  "name": "Gmail",
+  "apps": [],
+  "web": [
+    "gmail"
+  ],
+  "lines": [
+    "Gmail runs in the browser. Compose: click Compose at the top left. Search: click the search box at the top.",
+    "With Gmail keyboard shortcuts on (Gmail settings): c compose, / search, r reply, a reply all, f forward, e archive, j and k next and previous conversation, u back to the list.",
+    "If a shortcut key types a letter or does nothing, Gmail shortcuts are off: click the buttons instead.",
+    "In a draft, cmd+return sends it."
+  ]
+}

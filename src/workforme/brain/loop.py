@@ -353,6 +353,7 @@ class Brain:
         pointer=None,
         elements=None,
         app_notes=None,
+        skills=None,
         front_app: FrontApp | None = None,
         frames_held: Callable[[], tuple[str, float] | None] | None = None,
     ):
@@ -382,6 +383,8 @@ class Brain:
         self._target_pending = False
         # The user's per-app notes (app_notes.AppNotes); None = none sent.
         self.app_notes = app_notes
+        # Built-in skill packs (skills.SkillPacks); None = none sent.
+        self.skills = skills
         # Pointer lane for `point "..."` lines; None = not available here.
         self.pointer = pointer
         # Accessibility element tables from the client (elements.ElementStore);
@@ -1681,11 +1684,17 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            skill_packs=self.skills.for_app(self.notes_app(), self.task, self.cfg.actions) if self.skills else None,
         )
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
         logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
+            **{
+                **parts,
+                "hints": [h for h in self.hints if h not in self.private_hints],
+                "app_notes": None,
+                "skill_packs": None,
+            }
         )
         self.feedback = []
         images = list(frames) + self.extra_images
@@ -1715,6 +1724,7 @@ class Brain:
             request_t=request_t,
             context=logged,
             elements=len(table) if table else 0,
+            skill_packs=[name for name, _ in parts["skill_packs"] or ()],
         )
 
         parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)

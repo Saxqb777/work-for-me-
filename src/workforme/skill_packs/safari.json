@@ -1,0 +1,15 @@
+{
+  "id": "safari",
+  "name": "Safari",
+  "apps": [
+    "Safari"
+  ],
+  "lines": [
+    "Address bar: cmd+l, then type a web address or a search and press return. New tab: cmd+t.",
+    "Next and previous tab: cmd+shift+] and cmd+shift+[. Back and forward: cmd+[ and cmd+].",
+    "Reload: cmd+r. Find on the page: cmd+f. Reopen the last closed tab: cmd+z."
+  ],
+  "action_lines": [
+    "action url.open url=\"https://...\" opens a page directly."
+  ]
+}
