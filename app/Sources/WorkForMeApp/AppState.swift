@@ -388,8 +388,9 @@ final class AppState: ObservableObject {
         }
         mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
         brainURL = d.string(forKey: "brainURL") ?? WorkForMe.defaultBrainURL
-        provider = d.string(forKey: "provider") ?? "OpenAI"
-        model = d.string(forKey: "model") ?? "gpt-6-luna"
+        // Claude Haiku 5.5 by default: the brain caches its prompt and turns thinking off.
+        provider = d.string(forKey: "provider") ?? "Anthropic"
+        model = d.string(forKey: "model") ?? "claude-haiku-5-5"
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3

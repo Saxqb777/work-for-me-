@@ -1834,6 +1834,7 @@ class Brain:
             prose=parser.prose[-5:],
             ttft_ms=ttft,
             input_tokens=getattr(pt, "input_tokens", None),
+            cached_input_tokens=getattr(pt, "cached_input_tokens", None),
             output_tokens=getattr(pt, "output_tokens", None),
             repeated_chunks=guard.repeats,
             reordered_chunks=guard.reordered,

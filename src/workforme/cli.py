@@ -423,12 +423,14 @@ def doctor_fixes(
     usable = bool(key_vendors) or bool(local_up)
     if not usable and sys.platform == "win32":
         fixes.append(
-            "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
+            "No model is reachable. Set $env:ANTHROPIC_API_KEY or $env:OPENROUTER_API_KEY in PowerShell, "
+            "or start Ollama. "
             "For an offline demo run workforme run --provider fake:demo --text hi"
         )
     elif not usable:
         fixes.append(
             "No model is reachable: no API key in the environment and no local server running. Pick one: "
+            "export ANTHROPIC_API_KEY=... (Claude, the default model), "
             "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
             "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
             "Using the app instead? Paste the key in WorkForMe.app > Settings > Models; the app hands it "

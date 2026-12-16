@@ -177,7 +177,9 @@ DRIVE_MAX_TURNS = 10
 
 @dataclass
 class Config:
-    provider: str = "openrouter:google/gemini-3.1-flash-lite"
+    # Claude Haiku 5.5: the fastest Claude, with the system prompt cached and
+    # thinking off (providers/anthropic.py).
+    provider: str = "anthropic:claude-haiku-5-5"
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
 
