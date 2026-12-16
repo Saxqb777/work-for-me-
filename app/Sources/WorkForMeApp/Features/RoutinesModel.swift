@@ -88,7 +88,8 @@ enum TaughtRoutines {
 /// Settings' routines list: runs the brain's `routines --json` with its own
 /// Python, off the main thread, and keeps what it answered (like AppNotesModel).
 /// Saving a routine from a finished task needs no call here: the app sends
-/// the text "save that as <name>" like any request.
+/// the text "save that routine as <name>" like any request (with "routine"
+/// it is never mistaken for a Save dialog's file name).
 final class RoutinesModel: ObservableObject {
     @Published private(set) var answer = TaughtRoutines.Answer.empty
     @Published private(set) var error: String?

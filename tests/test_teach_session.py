@@ -249,17 +249,32 @@ def test_without_private_mode_the_planner_runs_the_filled_request(tmp_path, monk
 def test_save_needs_a_fresh_finished_task_and_list_and_forget_work(tmp_path, monkeypatch):
     async def run():
         async with client(tmp_path, monkeypatch) as c:
-            _, said = await c.say("save that as find")
+            _, said = await c.say("remember this as find")
             assert said.startswith("Do the task first")
             p = planner(monkeypatch, 'stop "could not"')
             await c.ask("search for Jev")
-            _, said = await c.say("save that as find")
+            _, said = await c.say("save this routine as find")
             assert said.startswith("Do the task first")  # it did not finish
+            # Without a task to teach, "save that as ..." is a task for the app (a Save dialog).
+            calls = len(p.calls)
+            await c.ask("save that as find")
+            assert len(p.calls) > calls and not (tmp_path / ROUTINES_FILE).exists()
             await teach_search(c, monkeypatch)
             _, said = await c.say("list my routines")
             assert said == "Your routines: find."
             _, said = await c.say("forget the find routine")
             assert said == "Removed the routine “find”." and not (tmp_path / ROUTINES_FILE).exists()
-            assert p.calls
+
+    asyncio.run(run())
+
+
+def test_memory_false_in_the_config_turns_the_book_off_but_not_the_switch(tmp_path, monkeypatch):
+    async def run():
+        async with client(tmp_path, monkeypatch) as c:
+            c.session.cfg.memory = False
+            assert c.session.memory_on  # the app's switch still means earlier tasks count
+            _, said = await c.say("remember that Ann means Ann Lee")
+            assert said == "The memory book is turned off in this setup."
+            assert not (tmp_path / BOOK_FILE).exists()
 
     asyncio.run(run())

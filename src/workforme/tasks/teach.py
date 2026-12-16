@@ -72,9 +72,8 @@ _SLOT = re.compile(r"\{([a-z][a-z0-9_]{0,19})\}")
 _EDGE = "\"'“”‘’()[],.;:!?"
 _POLITE = re.compile(r"^(?:(?:hey|ok|okay|please|work for me|workforme|can you|could you)[,!.]?\s+)+", re.I)
 _SAVE = re.compile(
-    r"^(?:(?:save|remember|keep|store)\s+(?:this|that|it)(?:\s+(?:task|routine|one))?\s+as"
-    r"|name\s+(?:this|that|it)(?:\s+(?:task|routine|one))?)"
-    r"\s+(?:(?:a\s+)?routine\s+(?:called|named)\s+)?(?:the\s+|my\s+)?(?P<name>.+)$",
+    r"^(?P<verb>save|remember|keep|store)\s+(?P<what>this|that|it)(?P<noun>\s+(?:task|routine))?\s+as"
+    r"\s+(?P<routine>(?:a\s+)?routine\s+(?:called|named)\s+)?(?:the\s+|my\s+)?(?P<name>.+)$",
     re.I,
 )
 # "Save this as a PDF" is a task for the app, not a routine.
@@ -683,6 +682,10 @@ def generalize(lesson: Lesson, name: str, book: Book | None = None) -> TeachRout
 class TeachCommand:
     kind: str  # "save", "forget", "list"
     name: str = ""
+    # save only: False when it could also be a task for the app ("save that
+    # as Q3 notes" in a Save dialog). The session takes it as a teach command
+    # only right after a task that can teach.
+    sure: bool = True
 
 
 def parse_command(text: str) -> TeachCommand | None:
@@ -695,7 +698,10 @@ def parse_command(text: str) -> TeachCommand | None:
         name = m.group("name").strip()
         if re.match(r"(?:to|not to)\s", name, re.I) or "." in name or "/" in name or _NOT_A_NAME.match(name):
             return None
-        return TeachCommand("save", name)
+        sure = bool(m.group("noun") or m.group("routine")) or m.group("verb").casefold() == "remember"
+        if not sure and m.group("what").casefold() != "that":
+            return None  # "save this as ...", "keep it as ...": the app's Save As
+        return TeachCommand("save", name, sure)
     return None
 
 

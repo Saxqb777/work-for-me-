@@ -316,24 +316,36 @@ def test_a_hand_edited_routine_cannot_smuggle_commands_or_secrets(tmp_path, bad)
 
 # --------------------------------------------------------------- commands
 @pytest.mark.parametrize(
-    "text, kind, name",
+    "text, kind, name, sure",
     [
-        ("save that as weekly report", "save", "weekly report"),
-        ("Please remember this as the weekly report.", "save", "weekly report"),
-        ("save it as a routine called morning check", "save", "morning check"),
-        ("name that morning check", "save", "morning check"),
-        ("forget the weekly report routine", "forget", "weekly report"),
-        ("delete routine weekly report", "forget", "weekly report"),
-        ("list my routines", "list", ""),
-        ("what routines do you know?", "list", ""),
+        # "save that as ..." could be a Save dialog: a teach command only right after a task
+        ("save that as weekly report", "save", "weekly report", False),
+        ("Please remember this as the weekly report.", "save", "weekly report", True),
+        ("save it as a routine called morning check", "save", "morning check", True),
+        ("save this routine as morning check", "save", "morning check", True),
+        ("forget the weekly report routine", "forget", "weekly report", True),
+        ("delete routine weekly report", "forget", "weekly report", True),
+        ("list my routines", "list", "", True),
+        ("what routines do you know?", "list", "", True),
     ],
 )
-def test_teach_commands(text, kind, name):
-    assert parse_command(text) == type(parse_command("list my routines"))(kind, name)
+def test_teach_commands(text, kind, name, sure):
+    cmd = parse_command(text)
+    assert (cmd.kind, cmd.name, cmd.sure) == (kind, name, sure)
 
 
 @pytest.mark.parametrize(
-    "text", ["save this file", "save this as a PDF", "save it as draft", "save that as report.docx", "call that number"]
+    "text",
+    [
+        "save this file",
+        "save this as a PDF",
+        "save it as draft",
+        "save that as report.docx",
+        "save this as Q3 notes",  # Save As, with a file name
+        "keep it as draft notes",
+        "name this folder Projects",
+        "call that number",
+    ],
 )
 def test_app_tasks_that_sound_like_teach_commands_are_tasks(text):
     assert parse_command(text) is None

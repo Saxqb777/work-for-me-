@@ -940,9 +940,8 @@ class Session:
     def memory_on(self):
         """The app's Memory switch: memory.set `enabled`, else (older
         clients) whether it sent any memory text. Off before the first
-        memory.set, and always with `memory = false` in the config."""
-        if not getattr(self.cfg, "memory", True):
-            return False
+        memory.set. (`memory = false` in the config turns off the memory
+        book only: memory_book() is None.)"""
         if self.memory_enabled is not None:
             return self.memory_enabled
         return bool(self.memory)
@@ -1105,7 +1104,8 @@ class Session:
     # ------------------------------------------------------ memory and teach
     def local_command(self, text):
         """What to say for a memory or teach command, or None for a task."""
-        if (tc := teach.parse_command(text)) is not None:
+        tc = teach.parse_command(text)
+        if tc is not None and (tc.sure or (self.last_lesson is not None and self.last_lesson.fresh())):
             return self.teach_reply(tc)
         if (mc := memory_command(text)) is not None:
             book = self.memory_book()
