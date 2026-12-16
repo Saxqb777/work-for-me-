@@ -283,7 +283,16 @@ def test_the_keyword_is_left_out_when_not_sure():
 
 @pytest.mark.parametrize(
     "before",
-    ['type #1 "Jev"', 'type "Jev"', "click 44 18", "press tab", "scroll 60 60 0 3", "move 60 60", "wait 200", "drag 1 1 9 9"],
+    [
+        'type #1 "Jev"',
+        'type "Jev"',
+        "click 44 18",
+        "press tab",
+        "scroll 60 60 0 3",
+        "move 60 60",
+        "wait 200",
+        "drag 1 1 9 9",
+    ],
 )
 def test_only_the_turns_first_acting_line_is_vouched_for(before):
     # The table was read before the turn's lines ran: typing can open a
