@@ -209,7 +209,9 @@ def test_a_changed_screen_hands_the_rest_to_the_planner_with_the_new_values(tmp_
             assert c.lines[-3:] == ['type #1 "Lisbon"', "press #5", 'done "found"']
             prompt = p.calls[-1]["messages"][1].content
             assert "search for Lisbon" in prompt and "1 of 2 actions already completed" in prompt
-            assert "actions already completed" not in c.session.telemetry.path.read_text(encoding="utf-8")
+            assert "saved routine 'find'" in prompt
+            logged = c.session.telemetry.path.read_text(encoding="utf-8")
+            assert "actions already completed" not in logged and "saved routine" not in logged
 
     asyncio.run(run())
 

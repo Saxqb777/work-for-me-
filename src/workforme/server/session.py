@@ -1027,7 +1027,7 @@ class Session:
                 if (reply := self.local_command(text)) is not None:
                     return self.start_reply(text, reply)
                 self.last_lesson = None  # "save that" means the task that finishes next
-                taught = self.taught(text, mode or self.mode)
+                taught = self.taught(text)
                 if isinstance(taught, str):  # a value to ask for, or a refusal
                     return self.start_reply(text, taught)
         # Instant commands ("scroll down", "next tab", ...) run without a model.
@@ -1061,10 +1061,11 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        extra = []  # private hints for the planner, also after a replay hands off
         if taught is not None:
-            hint = taught_hint(saved)
-            b.hints.append(hint)
-            b.private_hints.append(hint)
+            extra.append(taught_hint(saved))
+            b.hints.extend(extra)
+            b.private_hints.extend(extra)
             with suppress(StoreError, OSError):
                 self.routine_book().record_run(saved.name)
         if not routine:
@@ -1086,7 +1087,7 @@ class Session:
                 self.target_app if self.private_capture else "",
                 people=list(people.people) if people and people.enabled else [],
             )
-        self.job = asyncio.create_task(self.plan(b, t, routine, request))
+        self.job = asyncio.create_task(self.plan(b, t, routine, request, extra))
         return self.describe(t)
 
     def replays(self, filled):
@@ -1145,7 +1146,7 @@ class Session:
         except (StoreError, OSError) as exc:
             return f"Routines could not be saved: {error_text(exc)}"[:300]
 
-    def taught(self, text, mode):
+    def taught(self, text):
         """(routine, filled) when the request runs a taught routine; a str
         to say (a value to ask for); None for an ordinary task."""
         rb = self.routine_book()
@@ -1221,9 +1222,10 @@ class Session:
             await self.label("Listening")
             await self.publish_tasks()
 
-    async def plan(self, b, t, routine=None, request=None):
+    async def plan(self, b, t, routine=None, request=None, extra=()):
         """request: what the planner runs when it is not the title (a
-        taught routine filled with this run's values)."""
+        taught routine filled with this run's values). extra: private hints
+        the planner also gets when a replay hands off."""
         candidate = None
         try:
             await self.publish_tasks()
@@ -1243,6 +1245,8 @@ class Session:
                             b = self.planning = self.brain(planning=True)
                             b.hints.append(hint)
                             b.private_hints.append(hint)
+                            b.hints.extend(extra)
+                            b.private_hints.extend(extra)
                             if isinstance(routine, teach.Filled):
                                 self.add_book_hint(b, routine.request)
                             result = await b.run(routine.request)
