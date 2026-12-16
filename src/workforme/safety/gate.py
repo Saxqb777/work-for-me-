@@ -29,14 +29,29 @@ and only to element commands on an ordinary named text field (text field or
 search field) of the accessibility table:
 - `press #N` on it, which only moves focus;
 - `type #N "..."` of one plain line into it.
-Pixel clicks and pixel typing never take it. Never with a key or mouse
-button held (chords), never for text with a line break, control or format
+Pixel typing never takes it, and pixel clicks only the click tier below.
+Never with a key or mouse button held (chords), never for text with a line break, control or format
 character, never for text areas (documents, terminals, editors), combo
 boxes, password fields, unnamed elements, elements in a dialog, or a name,
 label, placeholder, help or id that `fast_name_ok` does not clear (a risk
 word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
-empty too. Everything else takes the normal path.
+empty too.
+Click tier (`sure_target=True` from the caller): a single left click on a
+plain button whose visible name only finds, shows or moves around (`Search`,
+`Back`, `Show more`, `Settings`: `fast_click_name`), on a tab or on a
+disclosure triangle, by element id (`press #N`) or at a point. The caller
+vouches for what the gate cannot see: input goes to a known app that is not a
+web browser (a page can name a Pay button "Search"; an app names its own
+buttons); no earlier line of the turn has acted, so the table still shows the
+screen (typing can open a suggestions list over a button); and for a pixel
+click, that the table says for certain what is under the point (the brain's
+`_sure_hit`: the whole table, one innermost element, no menu, popover, sheet
+or dialog open). Every other name of the element must
+pass `fast_name_ok`, it must be enabled and not in a dialog or layer, and the
+name floor must be empty. Anything else (OK, Continue, Next, Save, Share,
+Install, Close, any word not on the list) takes the normal path, as does
+everything else.
 
 `confirmations=False` (the user turned confirmations off) turns every
 `confirm` into `allow`, except quit and close shortcuts (CLOSE_COMBOS),
@@ -596,6 +611,40 @@ FAST_VERBS = {"el_press", "el_type"}
 # focus, the client refuses the line with this error instead of clicking or
 # typing at the element's centre, and the brain checks it the normal way.
 AX_FOCUS_FAILED = "ax_focus_failed"
+# Click tier of the fast path. A plain button that only finds, shows or moves
+# around, a tab or a disclosure triangle. Links are left out (page content),
+# and so are menu items (the destructive commands live in menus), check boxes
+# and radio buttons (settings), pop-up buttons and everything else.
+FAST_CLICK_ROLES = {"AXButton", "AXTab", "AXDisclosureTriangle"}
+FAST_CLICK_VERBS = {"el_press", "click"}
+# Button names, as words, that only find, show or move around. A name passes
+# only when every word is one of these or a filler word, and at least one is
+# not filler. Left out on purpose: ok, yes, continue, next, done, apply,
+# confirm, accept, allow, agree, save, share, install, update, upload, open,
+# close, quit, new, join, call, start, run and every other word: they commit,
+# confirm or change something, and an unknown word costs one decider call.
+# Words that also mean "update" (actualizar, atualizar, aktualisieren,
+# обновить) are left out too.
+_NAV_WORDS = frozenset(
+    "search find filter filters sort refresh reload back home menu more less show hide view expand collapse zoom "
+    "sidebar toolbar details info help settings preferences options results previous prev list grid tab tabs "
+    "top bottom overview "
+    # es, fr, de, pt, ru
+    "buscar búsqueda busqueda atrás atras volver inicio menú más filtrar ordenar ajustes configuración "
+    "configuracion ayuda mostrar ocultar rechercher chercher recherche retour accueil filtrer trier "
+    "paramètres parametres réglages reglages aide afficher masquer suchen suche zurück zuruck startseite menü "
+    "mehr filtern sortieren einstellungen hilfe anzeigen ausblenden pesquisar pesquisa voltar início "
+    "configurações configuracoes ajuda поиск найти назад главная меню ещё еще фильтр сортировка настройки "
+    "справка показать скрыть".split()
+)
+# Filler counts only next to a word of the list: "Zoom in", "Back to top",
+# but not "In" or "Back up" ("up" is neither).
+_FILLER_WORDS = frozenset("go to the a an for of see all on this in out".split())
+# Whole names in the languages written without spaces between words.
+_NAV_NAMES = frozenset(
+    "搜索 查找 检索 返回 主页 菜单 更多 设置 搜尋 檢索 首頁 選單 設定 検索 戻る ホーム メニュー その他 "
+    "검색 뒤로 홈 메뉴 설정 더보기 بحث رجوع القائمة الرئيسية المزيد الإعدادات खोज खोजें वापस मेनू होम सेटिंग्स".split()
+)
 # Names of fields that take credentials, payment, identity or recovery
 # details. Matched as substrings of every `readings()` copy of every name
 # (normalized, casefolded, marks stripped, lookalike letters as Latin), so a
@@ -688,6 +737,24 @@ def fast_name_ok(text: str) -> bool:
     if risky(text):
         return False
     return not any(SENSITIVE_FIELD.search(r) for r in readings(text))
+
+
+def fast_click_name(text: str) -> bool:
+    """True only for a button name the click tier may press: every word one
+    that only finds, shows or moves around (`_NAV_WORDS`), filler aside, or a
+    whole name from `_NAV_NAMES`. Fails closed like `fast_name_ok`, which it
+    requires: "Search and pay", "Sеarch" with a Cyrillic е, "Search 2" and
+    "Continue" all fail."""
+    if not fast_name_ok(text):
+        return False
+    n = normalize(text).strip()
+    if n in _NAV_NAMES:
+        return True
+    words = re.findall(r"[^\W\d_]+", n)
+    # Nothing but letters, spaces and light punctuation around the words.
+    if not words or re.sub(r"[^\W\d_]+|[\s.,:…›>«»\-]", "", n):
+        return False
+    return all(w in _NAV_WORDS or w in _FILLER_WORDS for w in words) and any(w in _NAV_WORDS for w in words)
 
 
 def plain_line(text: str) -> bool:
@@ -955,20 +1022,45 @@ class SafetyGate:
         names = element_names(el)
         return bool(names) and all(fast_name_ok(n) for n in names)
 
-    def fast_allow(self, cmd: Command, held: Iterable[str] = ()) -> str | None:
-        """First tier: why this command needs no decider call, or None. Only
-        `press #N` on, and `type #N` into, an ordinary named text field."""
-        if not self.fast_path or self.mode == "off" or cmd.verb not in FAST_VERBS:
+    @staticmethod
+    def fast_button(el: object) -> bool:
+        """A plain button, tab or disclosure triangle the click tier may press."""
+        if not isinstance(el, dict) or el.get("role") not in FAST_CLICK_ROLES:
+            return False
+        if el.get("enabled") is False or el.get("layer") or element_dialog(el):
+            return False  # disabled, or in a menu, popover, sheet or dialog: the screen decides
+        name = element_name(el)
+        names = element_names(el)
+        if not name or not names or not all(fast_name_ok(n) for n in names):
+            return False
+        return el["role"] != "AXButton" or fast_click_name(name)
+
+    def fast_allow(
+        self, cmd: Command, held: Iterable[str] = (), targets: Sequence[dict] = (), sure_target: bool = False
+    ) -> str | None:
+        """First tier: why this command needs no decider call, or None.
+        `press #N` on, and `type #N` into, an ordinary named text field; with
+        `sure_target`, a single left click on a plain button (module doc)."""
+        if not self.fast_path or self.mode == "off" or cmd.verb not in FAST_VERBS | FAST_CLICK_VERBS:
             return None
         if self.held_keys(held) or self.mouse_held(held):
             return None  # a held key turns typing and presses into chords
         if cmd.verb == "el_type" and not plain_line(cmd.args["text"]):
             return None
         el = command_element(cmd)
-        if not self.fast_field(el) or self.floor(cmd, "", [el]):
+        if cmd.verb in FAST_VERBS and self.fast_field(el) and not self.floor(cmd, "", [el]):
+            what = element_describe(el)
+            return f"focuses {what}" if cmd.verb == "el_press" else f"one line into {what}"
+        if not sure_target or cmd.verb not in FAST_CLICK_VERBS:
             return None
-        what = element_describe(el)
-        return f"focuses {what}" if cmd.verb == "el_press" else f"one line into {what}"
+        if cmd.verb == "click":
+            a = cmd.args
+            if a.get("button") != "left" or a.get("count") != 1 or len(targets) != 1:
+                return None
+            el = targets[0]
+        if not self.fast_button(el) or self.floor(cmd, "", [el]):
+            return None
+        return f"clicks {element_describe(el)}"
 
     async def risk(
         self, cmd: Command, frame: Frame | None, context: str, under: str = "", targets: Sequence[dict] = ()
@@ -1042,6 +1134,7 @@ class SafetyGate:
         targets: Sequence[dict] = (),
         held: Iterable[str] = (),
         allow_fast: bool = True,
+        sure_target: bool = False,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -1053,12 +1146,15 @@ class SafetyGate:
         Space and Return); element commands carry their own. `under`: the
         same as plain text (`button "Delete selected"`). `held`: keys earlier
         planned lines hold down. Space or Return with no named focus asks:
-        the gate cannot tell a search field from a Send button."""
+        the gate cannot tell a search field from a Send button.
+        `sure_target`: the caller vouches for the click tier of the fast path
+        (module doc): a known app that is not a web browser and, for a pixel
+        click, a hit test it trusts."""
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
         if v is None and self.needs_risk_check(cmd, held):
-            why = self.fast_allow(cmd, held) if allow_fast else None
+            why = self.fast_allow(cmd, held, targets, sure_target) if allow_fast else None
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)

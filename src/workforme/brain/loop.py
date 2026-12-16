@@ -32,7 +32,9 @@ from ..commands import (
     NORM1000,
     Command,
     LineParser,
+    SHOW_VERBS,
     Rejected,
+    command_element,
     coordinate_space,
     element_name,
     element_describe,
@@ -41,6 +43,7 @@ from ..commands import (
 )
 from ..decide import base as dq
 from ..decide.base import Decider
+from ..instant import is_browser
 from ..open_links import SCHEME
 from ..providers.base import Message, Provider, unreadable_reply
 from ..redact import error_text
@@ -94,6 +97,12 @@ RETARGET_POLL_S = 0.05
 # submits the field's form or does nothing; it presses no button).
 # "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
+# How far inside its element a pixel click must land for the hit test to be
+# sure of it (`_sure_hit`): a point on the edge can fall on the neighbour.
+SURE_HIT_MARGIN = 2
+# Lines that never change the screen: after one, the turn's element table
+# still shows what is there (`_plan`, the gate's click tier).
+SCREEN_STILL_VERBS = {"say", "answer", "el_answer", "done", "note", "task", "inspect"} | SHOW_VERBS
 
 
 def moves_focus(cmd: Command) -> bool:
@@ -389,6 +398,7 @@ class Brain:
         self._pointer_at: tuple[int, int] | None = None
         self._focus: dict | None = None  # planned keyboard focus, None = unknown
         self._client_stale = False  # a line planned this turn moves focus: the client's report is old
+        self._acted_this_turn = False  # a line planned this turn may change the screen: the table is old
         self._planned_held: set[str] = set()  # keys held once the planned lines have run
         self._hold_points: dict[int, tuple[int, int] | None] = {}  # id(hold mouse line) -> where it presses
         self._held_at: tuple[int, int] | None = None  # where the held mouse button went down
@@ -774,6 +784,40 @@ class Brain:
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
 
+    def _native_app(self) -> bool:
+        """Input goes to a known app that is not a web browser. There an
+        element's name comes from the app itself; in a browser it comes from
+        the page, which can name a Pay button "Search" (the gate's click tier)."""
+        app = self.notes_app()
+        return bool(app) and not is_browser(app)
+
+    def _sure_hit(self, x: int, y: int, el: dict | None) -> bool:
+        """The turn's table says for certain that a pixel click at x, y lands
+        on `el`: it lists every element (not truncated), no menu, popover,
+        sheet or dialog is open (one could cover the point), the point is
+        inside `el` by SURE_HIT_MARGIN px, and every other element under the
+        point contains `el` whole (a toolbar around a button), never one that
+        only overlaps it or has the same rect."""
+        table = self.table
+        if el is None or table is None or table.truncated:
+            return False
+        m = SURE_HIT_MARGIN
+        if not (el["x"] + m <= x < el["x"] + el["w"] - m and el["y"] + m <= y < el["y"] + el["h"] - m):
+            return False
+        rect = (el["x"], el["y"], el["w"], el["h"])
+        for other in table.elements.values():
+            if other.get("layer"):
+                return False
+            if other is el:
+                continue
+            ox, oy, ow, oh = other["x"], other["y"], other["w"], other["h"]
+            if not (ox <= x < ox + ow and oy <= y < oy + oh):
+                continue
+            around = ox <= rect[0] and oy <= rect[1] and ox + ow >= rect[0] + rect[2] and oy + oh >= rect[1] + rect[3]
+            if not around or (ox, oy, ow, oh) == rect:
+                return False
+        return True
+
     def _under(self, cmd: Command) -> str:
         """For a pixel click, the smallest element of this turn's table under
         the point (`button "Delete selected"`); "" when there is no table, no
@@ -825,8 +869,17 @@ class Brain:
         held = frozenset(self._planned_held)
         out: list[dict | None] = []
         focus_key = (v == "press" and bool(set(a["keys"]) & FOCUS_KEYS)) or (v == "hold" and a.get("key") in FOCUS_KEYS)
+        # The table vouches for a click only before any line of this turn
+        # has acted: typing can open a suggestions list over a button, a
+        # click a sheet, a scroll moves everything.
+        fresh = not self._acted_this_turn and self._native_app()
+        sure = False
         if v in ("click", "double") and "x" in a:
-            out.append(self._hit(a["x"], a["y"]))
+            hit = self._hit(a["x"], a["y"])
+            out.append(hit)
+            sure = fresh and v == "click" and self._sure_hit(a["x"], a["y"], hit)
+        elif v == "el_press":
+            sure = fresh  # the client presses the element itself, wherever it is
         elif v == "drag":
             out.append(self._hit(a["x2"], a["y2"]))
         elif (
@@ -839,6 +892,8 @@ class Brain:
             out += self._focused()
         targets = [e for e in out if e]
         # Planned state after this line.
+        if v not in SCREEN_STILL_VERBS:
+            self._acted_this_turn = True
         if v in ("move", "click", "double", "scroll") and "x" in a:
             self._pointer_at = (a["x"], a["y"])
         elif v == "drag":
@@ -870,7 +925,8 @@ class Brain:
                 self._focus = el if el and el.get("role") in TEXT_ROLES else None
             else:
                 self._focus = None
-        return {"targets": targets, "held": held}
+        # sure_target only when set: the gate's default is False.
+        return {"targets": targets, "held": held, **({"sure_target": True} if sure else {})}
 
     async def _let_go_before_exit(self, why: str) -> None:
         """A run is ending (done, early done, max turns, timeout, an
@@ -1336,7 +1392,8 @@ class Brain:
             res = ExecResult(cmd, error=refocus_error)
         else:
             res = await self.executor.execute(
-                replace(cmd, args={**cmd.args, "ax_only": True}) if verdict.fast else cmd, frame
+                replace(cmd, args={**cmd.args, "ax_only": True}) if verdict.fast and command_element(cmd) else cmd,
+                frame,
             )
         if res.error == STOPPED_BEFORE_SEND:
             self._skip_stopped(cmd, timing, held)  # the sink saw the stop before it posted
@@ -1609,6 +1666,7 @@ class Brain:
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
+        self._acted_this_turn = False
         self._planned_held = set(self.gate.held)
         table = self.table
         request_t = self.clock.now()
