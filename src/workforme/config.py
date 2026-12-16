@@ -97,6 +97,7 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "provider",
         "stt",
         "stt_early",
+        "plan_early",
         # Live mode streams screen frames and the microphone to live_provider,
         # and sends screen crops to the grounder.
         "live_provider",
@@ -184,7 +185,9 @@ DRIVE_MAX_TURNS = 10
 
 @dataclass
 class Config:
-    provider: str = "openrouter:google/gemini-3.1-flash-lite"
+    # Claude Haiku 5.5: the fastest Claude, with the system prompt cached and
+    # thinking off (providers/anthropic.py).
+    provider: str = "anthropic:claude-haiku-5-5"
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
 
@@ -260,6 +263,10 @@ class Config:
     # (audio/early.py). "auto": only when speech-to-text stays on this
     # computer; "on": any vendor (a cloud service may be called twice); "off".
     stt_early: str = "auto"
+    # With early transcription: start planning when that transcript is a
+    # whole request, before the recording ends; nothing acts until it ends
+    # with the same words (server/session.py, audio/endpoint.py).
+    plan_early: bool = True
 
     # live mode (README: Live mode)
     live_provider: str = "gemini-live:gemini-4-live"

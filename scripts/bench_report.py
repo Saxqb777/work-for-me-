@@ -32,6 +32,7 @@ NAMES = {
     "action_ms": "action",
     "answer_ms": "answer",
     "done_ms": "done",
+    "ready_ms": "transcript ready",
 }
 
 
@@ -134,6 +135,62 @@ SECTIONS = (
         ),
     ),
     Section(
+        "Work For Me speed pass",
+        "The same speed bench on the Work For Me code, one run per step of the speed pass. The planner, speech to "
+        "text and decider are the same stand-ins as above, so a change that only makes real model calls faster "
+        "(prompt caching, thinking off) shows no difference here.",
+        (
+            Step("wfm-speed-baseline", "Baseline", "Work For Me before the speed pass."),
+            Step(
+                "wfm-speed-step1-claude-cache",
+                "Claude, cached prompt",
+                "Claude is the default planner; its system prompt is sent as a cached block and thinking is off "
+                "where the model allows it. Real model calls only: the stand-ins here do not change.",
+                vs="wfm-speed-baseline",
+                watch=(("search", "action_ms"), ("click", "action_ms"), ("answer", "answer_ms")),
+            ),
+            Step(
+                "wfm-speed-step4-safe-click",
+                "Safe clicks skip the decider",
+                "A turn's first click on a plain button that only finds, shows or moves around (Search, Back, "
+                "Settings), a tab or a disclosure triangle, in a known app that is not a browser, with a sure hit "
+                "test, takes the gate's fast path. Send, delete, pay, credential and unknown names still ask.",
+                vs="wfm-speed-step1-claude-cache",
+                watch=(
+                    ("click", "action_ms"),
+                    ("click", "done_ms"),
+                    ("click", "model_frames"),
+                    ("search", "action_ms"),
+                ),
+            ),
+            Step(
+                "wfm-speed-step2-early-stt",
+                "Early transcription on",
+                "The same code with early transcription turned on for the stand-in speech-to-text (it is on by "
+                "default only for speech-to-text on this computer) and planning early off: the baseline for the "
+                "next step.",
+                vs="wfm-speed-step4-safe-click",
+                watch=(("search", "feedback_ms"), ("click", "action_ms")),
+            ),
+            Step(
+                "wfm-speed-step2-plan-early",
+                "Planning on the early transcript",
+                "When the early transcript is a whole request and the speaker is still quiet, planning starts "
+                "before the recording ends; nothing reaches the client or the computer until it ends with the "
+                "same words. The early run also starts after a shorter pause. Requests that put text somewhere "
+                "(search) only get the shorter pause.",
+                vs="wfm-speed-step2-early-stt",
+                watch=(
+                    ("click", "action_ms"),
+                    ("find", "action_ms"),
+                    ("answer", "answer_ms"),
+                    ("search", "action_ms"),
+                    ("click", "ok"),
+                ),
+            ),
+        ),
+    ),
+    Section(
         "End of speech",
         "Only the energy endpoint (the hands-free path), no brain: every fixture recording plus two harder cases, "
         "fed in the app's chunk size with seeded room noise and a tail of silence. `pause` has a pause inside the "
@@ -148,6 +205,42 @@ SECTIONS = (
                 "A steady sound well below the speech, held for a while, now ends the request.",
                 vs="endpoint-baseline",
                 watch=(("scroll+fan", "endpoint_ms"), ("scroll+fan", "no_end"), ("trailing", "cut_off")),
+            ),
+            Step(
+                "wfm-endpoint-baseline",
+                "Work For Me baseline",
+                "The energy endpoint on the Work For Me code, now also showing when the transcript is ready "
+                "(the end plus the speech-to-text time, with early transcription off).",
+            ),
+            Step(
+                "wfm-endpoint-smart",
+                "Smart end of speech",
+                "The early transcription starts after a short pause and, once its transcript is a whole request "
+                "and the speaker is still quiet, ends the utterance and is the answer. Open-ended requests "
+                "(a trailing comma or conjunction, adjusting, putting text somewhere) wait out the hangover. "
+                "The recordings' prefix transcripts stand in for speech-to-text, answering the bench's speech-to-text "
+                "time after each early run starts.",
+                vs="wfm-endpoint-baseline",
+                watch=(
+                    ("click", "endpoint_ms"),
+                    ("click", "ready_ms"),
+                    ("answer", "ready_ms"),
+                    ("pause", "cut_off"),
+                    ("trailing", "cut_off"),
+                ),
+            ),
+            Step(
+                "wfm-endpoint-smart-instant-stt",
+                "Smart end, instant transcript",
+                "The same with speech-to-text that answers at once (a streaming recognizer): the hardest case for "
+                "cutting a request off.",
+                vs="wfm-endpoint-baseline",
+                watch=(
+                    ("click", "endpoint_ms"),
+                    ("find", "endpoint_ms"),
+                    ("pause", "cut_off"),
+                    ("trailing", "cut_off"),
+                ),
             ),
         ),
     ),
@@ -177,6 +270,12 @@ def command(args: dict) -> str:
         parts.append(f"--seed {args['seed']}")
     if args.get("endpoint", "vad") != "vad":
         parts.append(f"--endpoint {args['endpoint']}")
+    if args.get("stt_ms", 300) != 300:
+        parts.append(f"--stt-ms {args['stt_ms']:.0f}")
+    if args.get("stt_early", "auto") != "auto":
+        parts.append(f"--stt-early {args['stt_early']}")
+    if args.get("plan_early", "on") != "on":
+        parts.append(f"--plan-early {args['plan_early']}")
     return " ".join(parts)
 
 

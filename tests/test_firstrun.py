@@ -55,9 +55,9 @@ def _clear_keys(monkeypatch):
 
 def test_doctor_all_good(monkeypatch):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")  # the default model is Claude
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    assert doctor_fixes(ALL_OK, {"openrouter", "openai"}, set(), Config()) == []
+    assert doctor_fixes(ALL_OK, {"anthropic", "openai"}, set(), Config()) == []
     assert doctor_notes(Config()) == []
 
 
@@ -73,6 +73,13 @@ def test_doctor_explains_missing_permissions_and_keys(monkeypatch):
     assert "No model is reachable" in text and "fake:demo" in text
     assert not any("MISSING" in f for f in fixes)
     assert "offline 'local' checker" in doctor_notes(Config())[0]
+
+
+def test_doctor_with_only_an_openrouter_key_points_away_from_the_default_claude(monkeypatch):
+    _clear_keys(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    fixes = doctor_fixes(ALL_OK, {"openrouter"}, set(), Config(decider="local"))
+    assert any("needs ANTHROPIC_API_KEY" in f and "--provider openrouter:" in f for f in fixes)
 
 
 def test_doctor_points_to_a_model_you_have_a_key_for(monkeypatch):

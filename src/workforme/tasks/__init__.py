@@ -100,6 +100,13 @@ class TaskStore:
         self.log("task_done", "", task_id)
         return self.get(task_id)
 
+    def forget(self, task_id: int) -> None:
+        """Remove a task that never reached the user (a plan started on
+        speech that went on: server/session.py), with its notes."""
+        self.db.execute("DELETE FROM notes WHERE task_id=?", (task_id,))
+        self.db.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+        self.db.commit()
+
     def get(self, task_id: int) -> Task | None:
         r = self.db.execute("SELECT id, title, status FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._row(r) if r else None

@@ -326,13 +326,106 @@ def replay_cases() -> dict[str, tuple[bytes, bytes]]:
     return cases
 
 
+def load_prefixes() -> dict[str, list[tuple[float, str]]]:
+    """fixture -> [(seconds of audio, what speech-to-text returns for that
+    much of it)], from tests/fixtures/voice-bench/prefixes.json."""
+    raw = json.loads((FIX / "prefixes.json").read_text(encoding="utf-8"))
+    return {k: [(float(t), str(x)) for t, x in v] for k, v in raw.items() if not k.startswith("_")}
+
+
+class OracleSTT:
+    """Replay stand-in for speech-to-text: the committed transcript of the
+    audio so far (prefixes.json), `delay_s` of replayed audio later."""
+
+    name = "oracle"
+
+    def __init__(self, rows: list[tuple[float, str]], delay_s: float):
+        self.rows, self.delay_s = rows, delay_s
+        self.now = 0.0  # replayed audio time, seconds
+        self.pending: list[tuple[float, str, asyncio.Future]] = []
+
+    def text_at(self, t: float) -> str:
+        text = ""
+        for cut, tx in self.rows:
+            if cut <= t + 1e-9:
+                text = tx
+        return text
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        fut = asyncio.get_running_loop().create_future()
+        self.pending.append((self.now + self.delay_s, self.text_at(self.now), fut))
+        return await fut
+
+    def resolve_due(self) -> None:
+        for item in [p for p in self.pending if p[0] <= self.now + 1e-9]:
+            self.pending.remove(item)
+            if not item[2].done():
+                item[2].set_result(item[1])
+
+
+async def _smart_end(pcm: bytes, rows: list[tuple[float, str]], stt_s: float) -> tuple[float | None, float | None]:
+    """(end, transcript ready) in seconds of audio for the smart end of
+    speech (audio/endpoint.py, as VoicePipeline runs it): the energy endpoint
+    plus the early transcription at endpoint.CHECK_MS, which closes the
+    utterance once its transcript is a whole request."""
+    from workforme.audio.early import EarlyTranscriber
+    from workforme.audio.endpoint import CHECK_MS, SHORT_MS, complete_request
+    from workforme.audio.vad import EnergyVAD
+
+    step = int(RATE * CHUNK_S) * 2
+    vad = EnergyVAD(rate=RATE)
+    stt = OracleSTT(rows, stt_s)
+    early = None
+    for i in range(0, len(pcm), step):
+        chunk = pcm[i : i + step]
+        stt.now = (i + len(chunk)) / 2 / RATE
+        fed, ended = False, False
+        for ev in vad.feed(chunk, emit_speech=False):
+            if ev.kind == "start":
+                early = EarlyTranscriber(stt, RATE, noise_db=vad.noise_db, pause_ms=CHECK_MS)
+                fed = True
+            elif ev.kind == "end":
+                ended = True
+        if early is not None and not fed:
+            early.feed(chunk, vad.utterance)
+        for _ in range(3):  # let a run that started here ask, and a due one return
+            await asyncio.sleep(0)
+            stt.resolve_due()
+        if early is None:
+            continue
+        text = early.ready_text()
+        whole = text is not None and early.quiet_ms >= SHORT_MS and complete_request(text)
+        if ended or whole:
+            if not ended:
+                vad.end_now()
+            end = stt.now
+            if early.ready_text() is not None:
+                return end, end  # the early transcript is the answer
+            if early._valid and early._task is not None:  # still running: it is the answer when it returns
+                due = min((p[0] for p in stt.pending), default=end)
+                early.cancel()
+                return end, max(end, due)
+            early.cancel()
+            return end, end + stt_s  # transcribed in full after the end
+    if early is not None:
+        early.cancel()
+    return None, None
+
+
 def replay(args) -> dict:
     """End of speech only: feed each case through audio/vad.py's EnergyVAD in
     40 ms chunks (no realtime, no brain) with seeded room noise and a 3 s tail.
     Records when it ended relative to the last voiced sample of the speech, and
-    whether it ended before that (a cut-off: the rest of the request is lost)."""
+    whether it ended before that (a cut-off: the rest of the request is lost).
+    `--endpoint smart` adds the smart end of speech (audio/endpoint.py), with
+    the committed transcripts of each recording's prefixes standing in for
+    speech-to-text `--stt-ms` after each early run starts. ready_ms: when the
+    transcript is there (the energy endpoint transcribes after the end)."""
     from workforme.audio.vad import EnergyVAD
 
+    smart = getattr(args, "endpoint", "vad") == "smart"
+    prefixes = load_prefixes() if smart else {}
+    stt_s = getattr(args, "stt_ms", 300) / 1000
     rng = random.Random(args.seed)
     step = int(RATE * CHUNK_S) * 2
     out: dict = {}
@@ -344,15 +437,20 @@ def replay(args) -> dict:
             tail_n = RATE * 3
             tail = fan(tail_n, rng) if name == "scroll+fan" else noise(tail_n, rng)
             pcm += tail
-            vad = EnergyVAD(rate=RATE)
-            end_s = None
-            for i in range(0, len(pcm), step):
-                if any(e.kind == "end" for e in vad.feed(pcm[i : i + step])):
-                    end_s = min(len(pcm), i + step) / 2 / RATE
-                    break
+            if smart:
+                end_s, ready_s = asyncio.run(_smart_end(pcm, prefixes[name.split("+")[0]], stt_s))
+            else:
+                vad = EnergyVAD(rate=RATE)
+                end_s = ready_s = None
+                for i in range(0, len(pcm), step):
+                    if any(e.kind == "end" for e in vad.feed(pcm[i : i + step])):
+                        end_s = min(len(pcm), i + step) / 2 / RATE
+                        ready_s = end_s + stt_s
+                        break
             runs.append(
                 {
                     "endpoint_ms": None if end_s is None else round((end_s - speech_end) * 1000),
+                    "ready_ms": None if ready_s is None else round((ready_s - speech_end) * 1000),
                     "cut_off": end_s is not None and end_s < speech_end,
                     "no_end": end_s is None,
                 }
@@ -362,14 +460,20 @@ def replay(args) -> dict:
 
 
 def replay_table(results: dict) -> str:
+    ready = any(r.get("ready_ms") is not None for runs in results.values() for r in runs)
     rows = [
-        "| audio | endpoint p50 / p95 | cut off early | no end within 3 s |",
-        "|---|---:|---:|---:|",
+        "| audio | endpoint p50 / p95 |"
+        + (" transcript ready p50 |" if ready else "")
+        + " cut off early | no end within 3 s |",
+        "|---|---:|" + ("---:|" if ready else "") + "---:|---:|",
     ]
     for name, runs in results.items():
         xs = [r["endpoint_ms"] for r in runs if r["endpoint_ms"] is not None and not r["cut_off"]]
         m, p = pct(xs, 0.5), pct(xs, 0.95)
         cell = "-" if m is None else f"{m:.0f} / {p:.0f}"
+        if ready:
+            rm = pct([r.get("ready_ms") for r in runs if not r["cut_off"]], 0.5)
+            cell += " | " + ("-" if rm is None else f"{rm:.0f}")
         cut = sum(r["cut_off"] for r in runs)
         never = sum(r["no_end"] for r in runs)
         rows.append(f"| {name} | {cell} | {cut}/{len(runs)} | {never}/{len(runs)} |")
@@ -622,6 +726,10 @@ async def _run_all(args) -> dict:
     stt_holder: dict = {}
     session_mod.make_stt = lambda spec, cfg: stt_holder["stt"]  # the stand-in, for this process only
     overrides = {"provider": "fake:scripted", "decider": "fake", "runs_dir": str(runs_dir), "stt": "fake:"}
+    # Early transcription is "auto" (on only for speech-to-text on this
+    # computer), so the stand-in runs without it unless asked.
+    overrides["stt_early"] = getattr(args, "stt_early", "auto")
+    overrides["plan_early"] = getattr(args, "plan_early", "on") == "on"
     codex_settings = None
     if args.planner == "codex-stub":
         exe, codex_settings = make_codex_stub(scratch / "codex-stub")
@@ -744,8 +852,24 @@ def main() -> int:
     ap.add_argument("--label", default="speed")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--port", type=int, default=8793)
-    ap.add_argument("--endpoint", default="vad", help="vad (energy endpoint) or release:MS (push to talk)")
+    ap.add_argument(
+        "--endpoint",
+        default="vad",
+        help="vad (energy endpoint) or release:MS (push to talk); with --replay also smart (audio/endpoint.py)",
+    )
     ap.add_argument("--stt-ms", type=float, default=300, help="simulated speech-to-text time for one request")
+    ap.add_argument(
+        "--stt-early",
+        choices=["auto", "on", "off"],
+        default="auto",
+        help="the brain's stt_early (auto: off for the stand-in speech-to-text)",
+    )
+    ap.add_argument(
+        "--plan-early",
+        choices=["on", "off"],
+        default="on",
+        help="the brain's plan_early: plan on the early transcript before the recording ends",
+    )
     ap.add_argument("--ttft-ms", type=float, default=1200, help="simulated model time to first token")
     ap.add_argument("--decide-ms", type=float, default=400, help="simulated decision latency")
     ap.add_argument("--jitter", type=float, default=0.15, help="+/- fraction applied to the stt and ttft times")
@@ -774,8 +898,10 @@ def main() -> int:
         help="end of speech only: replay every fixture (plus a fan and a cough) through the energy endpoint",
     )
     args = ap.parse_args()
-    if not args.endpoint == "vad" and not args.endpoint.startswith("release:"):
-        ap.error("--endpoint is vad or release:MS")
+    if args.replay and args.endpoint not in ("vad", "smart"):
+        ap.error("--replay takes --endpoint vad or smart")
+    if not args.replay and not args.endpoint == "vad" and not args.endpoint.startswith("release:"):
+        ap.error("--endpoint is vad or release:MS (smart only with --replay)")
     import workforme
 
     print(f"brain from {Path(workforme.__file__).parent}")

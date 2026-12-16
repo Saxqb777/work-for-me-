@@ -62,10 +62,10 @@ import Testing
     }
 
     @Test func turningTheChatGPTPlanOffNeverGoesBackToDemo() {
-        #expect(ModelChoice.providerAfterChatGPTOff(previous: "Demo") == "OpenAI")
-        #expect(ModelChoice.providerAfterChatGPTOff(previous: nil) == "OpenAI")
-        #expect(ModelChoice.providerAfterChatGPTOff(previous: ChatGPTPlan.providerName) == "OpenAI")
-        #expect(ModelChoice.providerAfterChatGPTOff(previous: "Anthropic") == "Anthropic")
-        #expect(ModelChoice.providerAfterChatGPTOff(previous: "gone") == "OpenAI")
+        #expect(ModelChoice.providerAfterChatGPTOff(previous: "Demo") == "Anthropic")
+        #expect(ModelChoice.providerAfterChatGPTOff(previous: nil) == "Anthropic")
+        #expect(ModelChoice.providerAfterChatGPTOff(previous: ChatGPTPlan.providerName) == "Anthropic")
+        #expect(ModelChoice.providerAfterChatGPTOff(previous: "OpenAI") == "OpenAI")
+        #expect(ModelChoice.providerAfterChatGPTOff(previous: "gone") == "Anthropic")
     }
 }
