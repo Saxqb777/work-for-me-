@@ -163,6 +163,31 @@ SECTIONS = (
                     ("search", "action_ms"),
                 ),
             ),
+            Step(
+                "wfm-speed-step2-early-stt",
+                "Early transcription on",
+                "The same code with early transcription turned on for the stand-in speech-to-text (it is on by "
+                "default only for speech-to-text on this computer) and planning early off: the baseline for the "
+                "next step.",
+                vs="wfm-speed-step4-safe-click",
+                watch=(("search", "feedback_ms"), ("click", "action_ms")),
+            ),
+            Step(
+                "wfm-speed-step2-plan-early",
+                "Planning on the early transcript",
+                "When the early transcript is a whole request and the speaker is still quiet, planning starts "
+                "before the recording ends; nothing reaches the client or the computer until it ends with the "
+                "same words. The early run also starts after a shorter pause. Requests that put text somewhere "
+                "(search) only get the shorter pause.",
+                vs="wfm-speed-step2-early-stt",
+                watch=(
+                    ("click", "action_ms"),
+                    ("find", "action_ms"),
+                    ("answer", "answer_ms"),
+                    ("search", "action_ms"),
+                    ("click", "ok"),
+                ),
+            ),
         ),
     ),
     Section(

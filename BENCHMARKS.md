@@ -247,6 +247,43 @@ A turn's first click on a plain button that only finds, shows or moves around (S
 - `click` frames to model per run: 4.0 before, 3.0 now.
 - `search` action p50: 2054 ms before, 2052 ms now.
 
+### Early transcription on
+
+The same code with early transcription turned on for the stand-in speech-to-text (it is on by default only for speech-to-text on this computer) and planning early off: the baseline for the next step.
+
+`.venv/bin/python scripts/bench_speed.py --stt-early on --plan-early off`: 30 runs per scenario, seed 1; speech to text 300 ms, model 1200 ms to first token, safety decision 400 ms, jitter ±15%; the simulated app acknowledges in 20 ms, sends a frame 150 ms after a change and its element table 100 ms after each frame. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-speed-step2-early-stt.json`](benchmarks/wfm-speed-step2-early-stt.json).
+
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | 521 / 522 | 584 / 622 | 1792 / 1989 | 1813 / 2009 | - | 2795 / 2990 | 1.0 | 4.0 | 30/30 |
+| answer | 521 / 522 | 583 / 619 | - | - | 1866 / 1955 | 2310 / 2400 | 1.0 | 2.0 | 30/30 |
+| scroll | 541 / 542 | 572 / 608 | 572 / 608 | 592 / 628 | - | 594 / 629 | 0.0 | 0.0 | 30/30 |
+| find | 501 / 502 | 578 / 608 | - | 1851 / 2023 | - | 3756 / 3928 | 1.0 | 3.0 | 30/30 |
+| click | 501 / 502 | 604 / 638 | 1881 / 2064 | 1902 / 2085 | - | 2460 / 2643 | 1.0 | 3.0 | 30/30 |
+
+- `search` feedback p50: 824 ms before, 584 ms now.
+- `click` action p50: 2048 ms before, 1902 ms now.
+
+### Planning on the early transcript
+
+When the early transcript is a whole request and the speaker is still quiet, planning starts before the recording ends; nothing reaches the client or the computer until it ends with the same words. The early run also starts after a shorter pause. Requests that put text somewhere (search) only get the shorter pause.
+
+`.venv/bin/python scripts/bench_speed.py --stt-early on`: 30 runs per scenario, seed 1; speech to text 300 ms, model 1200 ms to first token, safety decision 400 ms, jitter ±15%; the simulated app acknowledges in 20 ms, sends a frame 150 ms after a change and its element table 100 ms after each frame. x86_64, Linux 6.18.44-fc-v2641, Python 3.13.18, 2026-12-16. Raw: [`wfm-speed-step2-plan-early.json`](benchmarks/wfm-speed-step2-plan-early.json).
+
+| scenario | endpoint p50 / p95 | feedback p50 / p95 | pointer p50 / p95 | action p50 / p95 | answer p50 / p95 | done p50 / p95 | planner calls | frames to model | success |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| search | 521 / 522 | 524 / 526 | 1732 / 1916 | 1754 / 1938 | - | 2736 / 2921 | 1.0 | 4.0 | 30/30 |
+| answer | 521 / 522 | 522 / 523 | - | - | 1748 / 1887 | 2192 / 2332 | 1.0 | 2.0 | 30/30 |
+| scroll | 541 / 543 | 544 / 546 | 544 / 546 | 564 / 567 | - | 566 / 569 | 0.0 | 0.0 | 30/30 |
+| find | 501 / 503 | 502 / 504 | - | 1724 / 1864 | - | 3628 / 3768 | 1.0 | 3.0 | 30/30 |
+| click | 501 / 503 | 502 / 519 | 1706 / 1888 | 1726 / 1909 | - | 2284 / 2468 | 1.0 | 3.0 | 30/30 |
+
+- `click` action p50: 1902 ms before, 1726 ms now.
+- `find` action p50: 1851 ms before, 1724 ms now.
+- `answer` answer p50: 1866 ms before, 1748 ms now.
+- `search` action p50: 1813 ms before, 1754 ms now.
+- `click` success: 30/30 before, 30/30 now.
+
 ## End of speech
 
 Only the energy endpoint (the hands-free path), no brain: every fixture recording plus two harder cases, fed in the app's chunk size with seeded room noise and a tail of silence. `pause` has a pause inside the request, `trailing` has words after a pause at the end, `scroll+fan` is followed by steady fan noise and `scroll+cough` by a cough. Cut off early counts runs that ended before the speech did; no end counts runs still listening when the tail ran out.
