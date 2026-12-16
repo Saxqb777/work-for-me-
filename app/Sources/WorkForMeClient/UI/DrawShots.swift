@@ -86,12 +86,9 @@ public enum DrawShots {
     public static func scene(_ s: Scene, fixture: CGImage?, size: CGSize, windowOrigin: CGPoint, scale: CGFloat = 2) -> CGImage? {
         let bounds = CGRect(origin: .zero, size: size)
         var tip: CGPoint?
-        var trail: [(CGPoint, CGFloat, Double)] = []
         if let f = s.flight {
             let fl = Flight.plan(from: f.from, to: f.to, at: 0)
-            let t = f.progress * fl.duration
-            tip = fl.pose(at: t).point
-            trail = fl.trail(at: t)
+            tip = fl.pose(at: f.progress * fl.duration).point
         } else if let c = s.companion {
             tip = c
         }
@@ -102,12 +99,6 @@ public enum DrawShots {
             DrawLayerContent(items: s.items, time: s.time, bounds: bounds, hover: s.hover,
                              pointer: CGPoint(x: size.width - 40, y: 40), reduceMotion: false)
             if let tip {
-                Canvas { ctx, _ in
-                    for (p, d, a) in trail {
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)),
-                                 with: .color(Theme.Palette.canopy.opacity(a)))
-                    }
-                }
                 BuddyView(state: .working, time: s.time)
                     .position(x: tip.x - 3 + 14, y: tip.y - 3 + 14)
             }

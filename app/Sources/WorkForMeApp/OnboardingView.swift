@@ -329,7 +329,7 @@ struct OnboardingView: View {
                 .obLabel(state.disclosureText)
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+                .background(RoundedRectangle(cornerRadius: 8).fill(OB.card))
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 2).fill(OB.action).frame(width: 4).padding(.vertical, 14)
                         .accessibilityHidden(true)
@@ -420,8 +420,8 @@ struct OnboardingView: View {
             OBStatusTag(on: true, onText: "Allowed")
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(OB.card))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(OB.ok, lineWidth: 1.5))
+        .background(RoundedRectangle(cornerRadius: 8).fill(OB.card))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(OB.ok, lineWidth: 1.5))
         .accessibilityElement(children: .ignore)
         .obLabel("\(p.name): allowed")
     }
@@ -433,7 +433,7 @@ struct OnboardingView: View {
         return HStack(spacing: 14) {
             Image(systemName: p.icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(OB.ink)
                 .frame(width: 40, height: 40)
-                .background(RoundedRectangle(cornerRadius: 10).fill(OB.surface))
+                .background(RoundedRectangle(cornerRadius: 6).fill(OB.surface))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.name).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
@@ -458,8 +458,8 @@ struct OnboardingView: View {
                        hint: button == "Allow" ? "macOS asks you once" : "Opens Privacy & Security > \(p.name). Turn on Work For Me there.")
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(current ? OB.cardOn : OB.card))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(current ? OB.action : OB.line, lineWidth: current ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: 8).fill(current ? OB.cardOn : OB.card))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(current ? OB.action : OB.line, lineWidth: current ? 2 : 1))
     }
 
     var micNote: String? {
@@ -521,7 +521,7 @@ struct OnboardingView: View {
                          isOn: $state.companion.memoryEnabled, hint: "Memory of your recent tasks and stated preferences")
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+            .background(RoundedRectangle(cornerRadius: 8).fill(OB.card))
             openLine
         }
     }

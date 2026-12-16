@@ -60,6 +60,7 @@ enum OverlayDemo {
         func q(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: stageRect.minX + x, y: top + y) }
         let field = q(130, 152), button = q(316, 152), rest = q(380, 250)
         m.fly(to: rest)
+        m.clearMark()  // placing the companion is not an action
 
         let state = args.options["state"] ?? "all"
         func at(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
@@ -80,7 +81,7 @@ enum OverlayDemo {
             at(2.3) { m.fly(to: field) }
             at(3.0) { m.fly(to: button) }
         case "waiting":
-            at(0.2) { m.fly(to: button); card.query = "Jev" }
+            at(0.2) { m.preview(to: button); card.query = "Jev" }
             at(1.4) { m.requestConfirm(id: "demo", summary: "Press Search", countdown: 30) }
         case "paused":
             at(0.6) { m.setLabel("Paused") }

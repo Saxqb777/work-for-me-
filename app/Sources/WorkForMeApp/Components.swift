@@ -127,8 +127,9 @@ struct StepGlyph: View {
                 RoundedRectangle(cornerRadius: 2).fill(P.canary).frame(width: 10, height: 10)
                 RoundedRectangle(cornerRadius: 2).stroke(P.onCopy.opacity(0.55), lineWidth: 1).frame(width: 10, height: 10)
             case .waiting:
-                Circle().fill(P.pinkCopy).frame(width: 10, height: 10)
-                Circle().stroke(P.hold, lineWidth: 1.2).frame(width: 10, height: 10)
+                // Drawn on the pink row: dark ink reads in light and dark mode.
+                Circle().stroke(P.onCopy, lineWidth: 1.2).frame(width: 10, height: 10)
+                Circle().fill(P.onCopy).frame(width: 4, height: 4)
             case .todo:
                 Circle().stroke(P.ink3, lineWidth: 1).frame(width: 9, height: 9)
             case .failed:

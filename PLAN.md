@@ -50,14 +50,19 @@ You hand it a job; it works through the job like a carbon-copy work ticket.
   list; a condensed face for small form labels, used sparingly.
 - Signature: before a click, a ballpoint circle draws itself around the target;
   a finished step gets an ink tick. That is the only animation.
-- Words: buttons say what they do ("Send it", "Stop", "Undo that").
+- Words: buttons say what they do ("Do it", "Stop", "Undo that").
+- Fonts: Courier Prime (SIL OFL 1.1) in `app/Resources/Fonts`, copied into the
+  app by `app/scripts/bundle.sh`.
+- App icon: `python3 app/scripts/make_icon.py` (needs Pillow) writes
+  `app/Resources/AppIcon.icns`. Menu-bar icon: the ink loop (`StatusIcon`).
 
 ## Feature list (all approved by the owner, built together)
 
 Status: [ ] not started, [~] in progress, [x] done and tested.
 
 - [x] Base: import, rename to Work For Me, Mac DMG build in CI
-- [ ] New UI in the work-order style
+- [~] New UI in the work-order style (palette, ticket, ink loop, OK prompt,
+      icons, fonts done; feature settings panes next)
 - [ ] Speed: prompt caching (Claude), start planning on partial speech,
       smarter end of speech, skip the safety model for clearly safe clicks
 - [ ] Act through apps directly (AppleScript, Shortcuts, URL schemes)
@@ -82,3 +87,6 @@ Esc twice stops everything.
 
 - 2026-12-16: imported freefall 0.2.0, renamed everything, added the Mac DMG
   workflow. 3647 Python tests and all Rust tests pass in the cloud session.
+- 2026-12-16: new look (work order) pushed; the Mac DMG built green on the
+  base. Five feature streams run in parallel worktrees (`wt/speed`,
+  `wt/actions`, `wt/browser`, `wt/memory`, `wt/schedules`), merged when done.

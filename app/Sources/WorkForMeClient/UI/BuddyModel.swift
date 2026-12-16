@@ -113,15 +113,20 @@ public final class BuddyModel: ObservableObject {
     }
     @Published public private(set) var mark: Mark?
 
-    /// Circle `target` once the current flight lands. A line that already has
-    /// its circle (the gate's preview, then the line itself) keeps it.
+    /// Drop the loop now (a demo placing the companion, or nothing to circle).
+    public func clearMark() { mark = nil }
+
+    /// Circle `target`: the loop draws itself as the companion flies in and
+    /// fades after the click lands. A line that already has its circle (the
+    /// gate's preview, then the line itself) keeps it.
     func markTarget(_ target: CGPoint) {
         if let m = mark, m.landed == nil {
             let dx = m.point.x - target.x, dy = m.point.y - target.y
             if dx * dx + dy * dy < 16 { return }
         }
+        // The loop finishes drawing as the companion arrives, never before now.
         let arrive = flight.map { $0.startTime + $0.duration } ?? Self.now
-        mark = Mark(point: target, start: arrive, landed: nil)
+        mark = Mark(point: target, start: max(Self.now, arrive - InkMark.drawSeconds), landed: nil)
     }
 
     public var followPointer = true
@@ -275,12 +280,12 @@ public final class BuddyModel: ObservableObject {
             pose.tip = target
             flight = nil
             if let then { landing.append((t + 0.15, then)) }
-            if then != nil { markTarget(target) }
+            markTarget(target)
             return
         }
         flight = Flight.plan(from: pose.tip, to: target, at: t)
         if let then, let f = flight { landing.append((f.startTime + f.duration + 0.05, then)) }
-        if then != nil { markTarget(target) }
+        markTarget(target)
     }
 
     /// Ink: fly to the start of `points`, then move along them for `duration`
@@ -290,6 +295,7 @@ public final class BuddyModel: ObservableObject {
     public func trace(_ points: [CGPoint], duration: Double) -> Double {
         guard let first = points.first, !Theme.Motion.reduce else { return 0 }
         fly(to: first)
+        mark = nil  // the pen draws here; no loop around its start
         let t = Self.now
         let begin = (flight.map { $0.startTime + $0.duration } ?? t) + 0.05
         tracePath = (points, begin, duration)
@@ -306,10 +312,10 @@ public final class BuddyModel: ObservableObject {
         }
     }
 
-    public func clickRipple(at p: CGPoint) {
-        ripple = (p, Self.now)
+    public func clickRipple(at p: CGPoint, now t: Double = BuddyModel.now) {
+        ripple = (p, t)
         if var m = mark, m.landed == nil {
-            m.landed = Self.now
+            m.landed = t
             mark = m
         }
     }
@@ -345,7 +351,7 @@ public final class BuddyModel: ObservableObject {
                 p.trail = []
                 p.tilt = 0
                 p.scale = 1
-                if flightRipples { clickRipple(at: f.end) }
+                if flightRipples { clickRipple(at: f.end, now: t) }
             }
         } else if followPointer && state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) {
             // Critically-damped-ish spring toward pointer + rest offset.
@@ -382,7 +388,7 @@ public final class BuddyModel: ObservableObject {
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }
         if let r = ripple, t - r.time > 0.6 { ripple = nil }
         if let m = mark {
-            if let l = m.landed, t - l > InkMark.fadeSeconds { mark = nil }
+            if let l = m.landed, t - InkMark.fadeStart(m, landed: l) > InkMark.fadeSeconds { mark = nil }
             else if m.landed == nil, t - m.start > 10 { mark = nil }  // nothing came of it
         }
         if let b = burstStart, t - b > 0.7 { burstStart = nil }

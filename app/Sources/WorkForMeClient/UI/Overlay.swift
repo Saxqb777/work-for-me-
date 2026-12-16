@@ -103,7 +103,15 @@ struct InkMark: View {
     let origin: CGPoint
     let time: Double
     static let drawSeconds = 0.28
+    /// After the click, the full loop stays this long before it fades.
+    static let holdSeconds = 0.25
     static let fadeSeconds = 0.6
+
+    /// When the loop starts to fade: once it is fully drawn and the click
+    /// landed, plus the hold.
+    static func fadeStart(_ m: BuddyModel.Mark, landed l: Double) -> Double {
+        max(l, m.start + drawSeconds) + holdSeconds
+    }
 
     var body: some View {
         Canvas { ctx, _ in
@@ -111,7 +119,7 @@ struct InkMark: View {
             let k = Theme.Motion.reduce ? 1 : min(max((time - mark.start) / Self.drawSeconds, 0), 1)
             guard k > 0 else { return }
             var c2 = ctx
-            if let l = mark.landed { c2.opacity = max(0, 1 - (time - l) / Self.fadeSeconds) }
+            if let l = mark.landed { c2.opacity = max(0, min(1, 1 - (time - Self.fadeStart(mark, landed: l)) / Self.fadeSeconds)) }
             c2.stroke(Self.loop(center: c, progress: k), with: .color(Theme.Palette.canopy),
                       style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
         }

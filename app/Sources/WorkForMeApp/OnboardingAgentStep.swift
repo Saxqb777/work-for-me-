@@ -103,8 +103,8 @@ extension OnboardingView {
                         accountRow(cli)
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(OB.line, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 8).fill(OB.card))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(OB.line, lineWidth: 1))
             }
             Text("Work For Me only asks each tool whether it is signed in. It never opens their sign-in files.")
                 .font(.caption).foregroundStyle(OB.ink2)
@@ -197,7 +197,7 @@ extension OnboardingView {
                     }
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+                .background(RoundedRectangle(cornerRadius: 8).fill(OB.card))
             }
         }
     }

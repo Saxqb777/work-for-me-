@@ -63,9 +63,9 @@ public struct BuddySheetView: View {
     let states: [(BuddyState, String, String)] = [
         (.idle, "Idle", "Follows your cursor"),
         (.listening, "Listening", "Rings follow your voice"),
-        (.thinking, "Thinking", "A light shimmer"),
-        (.working, "Working", "Flies, leaves a trail"),
-        (.paused, "Paused", "Amber and still"),
+        (.thinking, "Thinking", "Canary stripe, holds still"),
+        (.working, "Working", "Flies there, circles it"),
+        (.paused, "Paused", "Pink copy, waits for you"),
         (.error, "Can't find Search", "One shake, plain words"),
         (.done, "Done", "Landed, verified"),
     ]
@@ -97,7 +97,7 @@ public struct BuddySheetView: View {
                         .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .topLeading)
                         .padding(10)
                     }
-                    .frame(width: 150)
+                    .frame(width: 172)
                     .background(Theme.Palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(Theme.Palette.hairline, lineWidth: 0.5))

@@ -432,7 +432,7 @@ enum AppWindows {
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
             title = "What Work For Me sends"
         default:
-            view = AnyView(PopoverView(state: state).background(.regularMaterial))
+            view = AnyView(PopoverView(state: state).background(P.surface))
         }
         let host = NSHostingController(rootView: view)
         let w = NSWindow(contentViewController: host)

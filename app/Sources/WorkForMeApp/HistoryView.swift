@@ -123,7 +123,7 @@ struct HistoryView: View {
     }
 
     static let clockNames = ["See", "Send", "Think", "Act", "App", "Check"]
-    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.5), P.canopy, P.canopyHi.opacity(0.6), P.sky, P.sky.opacity(0.45)]
+    static let clockColors: [Color] = [P.ink3, P.ink3.opacity(0.45), P.canopy, P.sky, P.canary, P.sky.opacity(0.4)]
 
     var legend: some View {
         HStack(spacing: 12) {
@@ -143,7 +143,8 @@ struct HistoryView: View {
 
     func actionRow(_ n: Int, _ s: Step, scale: Double) -> some View {
         let values = [s.see, s.send, s.think, s.act, s.app, s.check].map { $0 ?? 0 }
-        let width: Double = 230
+        // Fits the 550 pt detail column with its padding (16 + 170 + bar + 58 and gaps).
+        let width: Double = 190
         return HStack(spacing: 10) {
             Text("\(n)").font(T.mono).foregroundStyle(P.ink3).frame(width: 16, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
@@ -185,7 +186,7 @@ struct HistoryView: View {
     }
 }
 
-/// Amber diagonal stripes for time spent waiting on a confirmation.
+/// Pink-copy diagonal stripes for time spent waiting on a confirmation.
 struct Hatch: View {
     var body: some View {
         Canvas { ctx, size in
