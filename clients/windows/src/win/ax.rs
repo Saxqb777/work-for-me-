@@ -13,9 +13,6 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
-use workforme_client_core::backend::{Accessibility, AxAction};
-use workforme_client_core::privacy::{AxNode, TargetBinding};
-use workforme_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
@@ -27,6 +24,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_ValuePatternId,
 };
 use windows::core::BSTR;
+use workforme_client_core::backend::{Accessibility, AxAction};
+use workforme_client_core::privacy::{AxNode, TargetBinding};
+use workforme_client_core::protocol::AxElement;
 
 use super::probe;
 use crate::uia::{self, Patterns, UiaAct, UiaElement, property};

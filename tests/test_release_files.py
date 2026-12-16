@@ -61,7 +61,9 @@ def test_a_subfolder_fails(tmp_path):
 
 
 def test_no_installer_fails(tmp_path):
-    assert "no installer in the release" in release_files.problems(make(tmp_path / "dist", ["workforme-sbom.spdx.json"]))
+    assert "no installer in the release" in release_files.problems(
+        make(tmp_path / "dist", ["workforme-sbom.spdx.json"])
+    )
 
 
 def test_sha256sums_must_match_the_files_exactly(tmp_path):

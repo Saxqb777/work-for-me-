@@ -374,8 +374,8 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     if !enabled() {
         return;
     }
-    use workforme_client_core::plan::PlannedEvent;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use workforme_client_core::plan::PlannedEvent;
     win::init().unwrap();
     let fx = fixture();
     let deadline = Instant::now() + Duration::from_secs(10);

@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
 use workforme_client_core::backend::AxAction;
 use workforme_client_core::fakes::{self, FakeHandles};
 use workforme_client_core::media;
@@ -11,7 +12,6 @@ use workforme_client_core::protocol::*;
 use workforme_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
 use workforme_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
 use workforme_client_core::{Client, ClientConfig};
-use serde_json::{Value, json};
 
 const APP: TargetBinding = TargetBinding {
     pid: 4242,
@@ -464,10 +464,10 @@ fn each_capture_cycle_reads_the_live_display_layout() {
     // layout before it reads bounds, so the frame's region follows the
     // monitor instead of the startup coordinates (Private mode found no
     // target window there before).
-    use workforme_client_core::backend::{Capture, Frame};
-    use workforme_client_core::privacy::{CapturePlan, WindowInfo};
     use std::cell::Cell;
     use std::rc::Rc;
+    use workforme_client_core::backend::{Capture, Frame};
+    use workforme_client_core::privacy::{CapturePlan, WindowInfo};
 
     struct Moving {
         inner: fakes::FakeCapture,

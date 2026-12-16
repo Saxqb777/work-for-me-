@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use workforme_client_core::backend::{Accessibility, AxAction, Capture, Input};
 use workforme_client_core::plan::PlannedEvent;
 use workforme_client_core::privacy::{CaptureScope, ProcessProbe, TargetBinding, element_table, plan_capture};
@@ -25,7 +26,6 @@ use workforme_linux::ax::AtspiAx;
 use workforme_linux::monitor::ChannelMonitor;
 use workforme_linux::proc::ProcProbe;
 use workforme_linux::x11::{X11, X11Capture, XTestInput, start_monitor};
-use serde_json::Value;
 
 fn enabled() -> bool {
     if std::env::var("WORKFORME_LINUX_E2E").as_deref() == Ok("1") {

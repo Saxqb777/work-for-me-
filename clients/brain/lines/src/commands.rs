@@ -9,10 +9,10 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+use serde_json::{Map, Value, json};
 use workforme_pycompat::pattern::Flags;
 use workforme_pycompat::re::{PyRe, group};
 use workforme_pycompat::text::{self, is_printable, len, lower, prefix, repr, round, strip, suffix};
-use serde_json::{Map, Value, json};
 
 use crate::draw;
 use crate::keys::{is_modifier, normalize_key, parse_combo};

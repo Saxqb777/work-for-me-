@@ -8,10 +8,6 @@
 
 use std::time::Duration;
 
-use workforme_client_core::backend::Input;
-use workforme_client_core::plan::{Held, PlannedEvent};
-use workforme_client_core::privacy::TargetBinding;
-use workforme_client_core::protocol::Mode;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -22,6 +18,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId,
     PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
 };
+use workforme_client_core::backend::Input;
+use workforme_client_core::plan::{Held, PlannedEvent};
+use workforme_client_core::privacy::TargetBinding;
+use workforme_client_core::protocol::Mode;
 
 use super::{monitor, probe};
 use crate::background::{self, Msg};

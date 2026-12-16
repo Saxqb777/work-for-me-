@@ -694,7 +694,9 @@ def plan(env: dict[str, str]) -> dict:
     """
     identity = env.get("WORKFORME_SIGN_ID", "").strip()
     profile = env.get("WORKFORME_NOTARY_PROFILE", "").strip()
-    key = [env.get(k, "").strip() for k in ("WORKFORME_NOTARY_KEY", "WORKFORME_NOTARY_KEY_ID", "WORKFORME_NOTARY_ISSUER")]
+    key = [
+        env.get(k, "").strip() for k in ("WORKFORME_NOTARY_KEY", "WORKFORME_NOTARY_KEY_ID", "WORKFORME_NOTARY_ISSUER")
+    ]
     notary: list[str] = []
     missing: list[str] = []
     if profile:
@@ -705,7 +707,9 @@ def plan(env: dict[str, str]) -> dict:
         names = ("WORKFORME_NOTARY_KEY", "WORKFORME_NOTARY_KEY_ID", "WORKFORME_NOTARY_ISSUER")
         missing = [n for n, v in zip(names, key) if not v]
     else:
-        missing = ["WORKFORME_NOTARY_PROFILE (or WORKFORME_NOTARY_KEY, WORKFORME_NOTARY_KEY_ID, WORKFORME_NOTARY_ISSUER)"]
+        missing = [
+            "WORKFORME_NOTARY_PROFILE (or WORKFORME_NOTARY_KEY, WORKFORME_NOTARY_KEY_ID, WORKFORME_NOTARY_ISSUER)"
+        ]
     if not identity:
         return {
             "mode": "adhoc",
