@@ -335,8 +335,7 @@ RECOVERY_HINTS = {
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
-    "action_app_missing": "that app is not installed on this Mac. Do the step another way, or tell the user with "
-    "say.",
+    "action_app_missing": "that app is not installed on this Mac. Do the step another way, or tell the user with say.",
     "action_not_found": "the action found nothing by that name (a Shortcut, song, list, calendar, file or folder). "
     "Check the exact name on screen, or do the step by hand.",
     "action_invalid": "the client refused the action's values. Fix them, or do the step by hand.",

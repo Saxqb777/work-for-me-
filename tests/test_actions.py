@@ -53,9 +53,7 @@ def test_values_are_unescaped_and_the_line_is_rewritten_canonically():
         "body": "Hi\nBye",
     }
     # Spec order, every text value quoted with the same escapes `type` uses.
-    assert c.raw == (
-        'action mail.compose to="ana@example.com,bo@example.org" subject="Q3 \\"final\\"" body="Hi\\nBye"'
-    )
+    assert c.raw == ('action mail.compose to="ana@example.com,bo@example.org" subject="Q3 \\"final\\"" body="Hi\\nBye"')
     assert c.source == line
     assert parsed(c.raw).args == c.args  # the canonical line reads back the same
 
@@ -115,7 +113,7 @@ def test_prose_is_not_a_command(line):
         ('action zoom.join meeting="12"', "9-11 digit"),
         ('action notes.new title="a\\tb"', "printable"),
         ('action notes.new title="line\\nbreak"', "one line"),
-        ('action notes.new title="zero​width"', "printable"),
+        ('action notes.new title="zero\u200bwidth"', "printable"),
         ('action notes.new title="   "', "empty"),
     ],
 )
