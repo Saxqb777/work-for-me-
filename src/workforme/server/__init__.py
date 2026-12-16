@@ -23,6 +23,8 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgrade
 
+from ..browser import bridge as browser_bridge
+from ..browser.store import BrowserStore
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
 
@@ -85,6 +87,10 @@ class Hub:
         # before it gets "unknown task", not a newer task (public #1039).
         self.task_ids = functools.partial(next, itertools.count(1))
         self._nonces = set()  # owner nonces already used: a proof is good once
+        # The browser extension's endpoint (/v1/browser). Pairings live in the
+        # data dir; a config without one (tests, the bench) has no browser.
+        data_dir = getattr(cfg, "data_dir", "")
+        self.browser = browser_bridge.BrowserBridge(BrowserStore.in_data_dir(data_dir) if data_dir else None)
 
     @property
     def owner_only(self) -> bool:
@@ -108,6 +114,9 @@ class Hub:
         return self.owner_proof(data) is not None
 
     async def websocket(self, ws):
+        if ws.request.path == browser_bridge.PATH:
+            await self.browser.handler(ws)
+            return
         if ws.request.path != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
@@ -249,10 +258,34 @@ def ws_logger() -> logging.Logger:
     return log
 
 
+def origin_policy(connection, request):
+    """Before the WebSocket handshake. /v1/session serves native clients
+    only: any Origin header (a web page) gets 403. /v1/browser serves the
+    browser extension only: exactly one chrome-extension:// Origin, a
+    loopback Host, a loopback peer. A page can set none of those, so no web
+    page reaches either endpoint."""
+    origins = request.headers.get_all("Origin")
+    if request.path == browser_bridge.PATH:
+        hosts = request.headers.get_all("Host")
+        peer = connection.remote_address[0] if connection.remote_address else ""
+        if (
+            len(origins) == 1
+            and browser_bridge.allowed_origin(origins[0])
+            and len(hosts) == 1
+            and browser_bridge.allowed_host(hosts[0])
+            and browser_bridge.loopback_peer(peer)
+        ):
+            return None
+        return connection.respond(403, "Forbidden\n")
+    if origins:
+        return connection.respond(403, "Forbidden\n")
+    return None
+
+
 async def serve(host, port, cfg):
     hub = Hub(cfg, owner_token=take_owner_token())
     path = socket_path(port)
-    async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
+    async with listen(hub.websocket, host, port, max_size=8 << 20, process_request=origin_policy, logger=ws_logger()):
         if sys.platform == "win32":
             control = await _start_windows_control(hub, path)
         else:

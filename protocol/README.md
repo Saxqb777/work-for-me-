@@ -85,3 +85,10 @@ confirmation and client acknowledgment. An unresolved step passes the
 original request and progress to the configured planner. A denial, a stop
 or an uncertain acknowledgment ends the run. Guide never acts. Clients
 without this capability keep the ordinary task flow.
+
+## Other endpoints
+
+- `/v1/browser`: the browser extension's link (`clients/browser-extension`).
+  Its own small protocol, documented in `clients/browser-extension/PROTOCOL.md`;
+  it changes nothing here. Only a `chrome-extension://` origin on loopback gets
+  in, and `/v1/session` refuses every request that carries an `Origin`.
