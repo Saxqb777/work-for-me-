@@ -154,12 +154,11 @@ struct OnboardingView: View {
 
     // MARK: - Layout
 
-    /// The sky band with art; the agent and voice pages carry the most and have none.
+    /// The practice stage on top of the last page. The other pages are plain
+    /// forms: what they say matters more than a picture.
     var heroHeight: CGFloat {
         switch flow.step {
-        case .agent, .voice: return 0
-        case .share: return 160
-        case .permissions: return 132
+        case .agent, .share, .permissions, .voice: return 0
         case .practice: return Self.practiceHeight
         }
     }
@@ -195,19 +194,25 @@ struct OnboardingView: View {
         }
     }
 
-    /// "Work For Me" and the three steps, as pills. The step in progress is
-    /// filled; finished ones carry a check (never colour alone).
+    /// The ticket stub across the top: the mark, then the three steps joined
+    /// by a dashed line. The step in hand is circled in ink; finished ones
+    /// carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 12) {
-            Text("Work For Me").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
-                .accessibilityHidden(true)
-            Spacer()
-            HStack(spacing: 2) {
-                ForEach(OnboardingTab.allCases, id: \.self) { tab in tabPill(tab) }
+            HStack(spacing: 8) {
+                DropMark(size: 20)
+                Text("WORK FOR ME").font(.system(size: 11.5, weight: .bold)).tracking(1.4).foregroundStyle(OB.ink)
             }
-            .padding(3)
-            .background(Capsule().fill(OB.card))
-            .overlay(Capsule().stroke(OB.line, lineWidth: 1))
+            .accessibilityHidden(true)
+            Spacer()
+            HStack(spacing: 0) {
+                ForEach(OnboardingTab.allCases, id: \.self) { tab in
+                    if tab.rawValue > 0 {
+                        TearLine().stroke(OB.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 22, height: 1)
+                    }
+                    tabPill(tab)
+                }
+            }
             .accessibilityElement(children: .ignore)
             .obLabel(progressLabel)
         }
@@ -216,17 +221,26 @@ struct OnboardingView: View {
     func tabPill(_ tab: OnboardingTab) -> some View {
         let current = flow.step.tab == tab
         let done = flow.step.tab.map { tab.rawValue < $0.rawValue } ?? true
-        return HStack(spacing: 5) {
-            if done && !current {
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
-            } else {
-                Text("\(tab.number)").font(.system(.callout, weight: .bold)).monospacedDigit()
+        return HStack(spacing: 7) {
+            ZStack {
+                if done && !current {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(OB.ok)
+                } else {
+                    Text("\(tab.number)").font(Theme.Fonts.ticket(size: 13, bold: true)).monospacedDigit()
+                        .foregroundStyle(current ? OB.accentText : OB.ink2)
+                }
+                if current {
+                    Canvas { ctx, s in
+                        ctx.stroke(InkLoop.path(center: CGPoint(x: s.width / 2, y: s.height / 2), rx: s.width * 0.46, ry: s.height * 0.40),
+                                   with: .color(OB.accentText), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                    }
+                }
             }
-            Text(tab.name).font(.system(.callout, weight: current ? .semibold : .medium))
+            .frame(width: 26, height: 24)
+            Text(tab.name.uppercased()).font(.system(size: 10.5, weight: current ? .bold : .semibold)).tracking(0.9)
+                .foregroundStyle(current ? OB.ink : OB.ink2)
         }
-        .foregroundStyle(current ? OB.actionText : OB.ink2)
-        .padding(.horizontal, 12).frame(minHeight: 28)
-        .background(Capsule().fill(current ? OB.action : Color.clear))
+        .padding(.horizontal, 6).frame(minHeight: 30)
     }
 
     var progressLabel: String {
@@ -486,19 +500,19 @@ struct OnboardingView: View {
                     .obLabel("Practice: \(guide.caption)")
             }
             HStack(spacing: 10) {
-                Button(hasKey ? "Or try a dry run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
+                Button(hasKey ? "Or try a practice run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
                     hasKey ? state.runDemo() : state.runInstantDemo()
                 }
                 .buttonStyle(OBTextButton(accent: true))
                 .disabled(!flow.maySend(facts) || state.demo == .running)
-                .obControl(hasKey ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
-                           hint: "Dry run: Work For Me looks and plans on your real screen, and clicks nothing. Uses the model you picked.")
+                .obControl(hasKey ? "Try a practice run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
+                           hint: "Practice: Work For Me looks and plans on your real screen, and clicks nothing. Uses the model you picked.")
                 if let line = demoLine { Text(line).font(.callout).foregroundStyle(OB.ink2).lineLimit(2) }
             }
             HStack(spacing: 12) {
                 Text("Mode").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
-                OBSegments(label: "Mode", options: [(InputMode.background, "Background: acts for you"),
-                                                    (.guide, "Guide: points, you click")],
+                OBSegments(label: "Mode", options: [(InputMode.background, "Do it: acts for you"),
+                                                    (.guide, "Show me: points, you click")],
                            selection: $state.mode)
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -564,7 +578,7 @@ struct OnboardingView: View {
         switch state.demo {
         case .idle: return nil
         case .running: return state.brainNote ?? "Planning on your screen"
-        case .done(let n, _): return state.demoInstant ? "Ran instantly. Dry run, nothing moved." : "Planned \(n) step\(n == 1 ? "" : "s"). Nothing was clicked."
+        case .done(let n, _): return state.demoInstant ? "Ran instantly. Practice, nothing moved." : "Planned \(n) step\(n == 1 ? "" : "s"). Nothing was clicked."
         case .failed(let why): return why
         }
     }

@@ -29,24 +29,46 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "popover", "popover-demo":
-            if name == "popover-demo" {  // the Demo model with a Codex CLI signed in
+        case "receipt", "receipt-job", "receipt-ok", "receipt-demo":
+            switch name {
+            case "receipt":  // idle: no job in hand, recent jobs below
+                state.tasks.removeAll { $0.state == "active" }
+                state.label = .idle
+            case "receipt-job":
+                state.label = .working
+                state.tasks[0].steps[2].status = .active
+            case "receipt-ok":  // the step that sends waits for the OK
+                for (i, text) in [(2, "Downloaded Q3-deck.pdf"), (3, "Opened Claude"), (4, "Attached Q3-deck.pdf")] {
+                    state.tasks[0].steps[i].status = .done
+                    state.tasks[0].steps[i].text = text
+                    state.tasks[0].steps[i].act = 300 + Double(i) * 110
+                }
+                state.tasks[0].steps.append(Step(id: "c6", line: "press \"Send\"", text: "Send the request", status: .waiting))
+                state.overlay.model.requestConfirm(id: "shot", summary: "Send to Claude: \u{201C}Summarize this deck in 5 bullets\u{201D}",
+                                                   countdown: 12)
+            default:  // the Demo model with a Codex CLI signed in
                 state.provider = "Demo"
                 state.model = "demo"
                 state.status = .off
-                state.tasks = []
+                state.tasks.removeAll { $0.state == "active" }
                 state.chatgptSignIn = .chatgpt
                 state.keyIsSaved = { _ in false }
             }
-            let host = NSHostingView(rootView: PopoverView(state: state)
-                .background(P.surface)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.popover))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.popover).stroke(P.hairline, lineWidth: 0.5)))
-            let size = host.fittingSize
-            w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-            w.isOpaque = false
-            w.backgroundColor = .clear
-            w.contentView = host
+            w = transparentWindow(ReceiptView(state: state))
+        case "bar", "bar-listening":
+            if name == "bar-listening" {
+                state.listening = true
+                state.overlay.model.transcript("open chat, get the Q3 deck, ask Claude to sum it up")
+            } else {
+                state.draft = "open chat, get the Q3 deck, ask Claude to sum it up"
+            }
+            w = transparentWindow(CommandBarView(state: state))
+        case _ where name == "jobs" || name.hasPrefix("jobs-"):
+            let tab = JobsTab.allCases.first { "jobs-" + $0.rawValue.lowercased() == name } ?? .jobs
+            BrainCLI.sample = sampleAnswer
+            let sel = JobsSelection()
+            sel.tab = tab
+            w = JobsWindow.make(state: state, selection: sel)
         case _ where name == "onboarding" || name.hasPrefix("onboarding-"):
             // onboarding (agent), onboarding-share, -permissions, -voice, -practice (old names still work)
             let step = OnboardingRender.step(named: String(name.dropFirst("onboarding".count).drop { $0 == "-" }))
@@ -76,6 +98,58 @@ enum Shots {
         app.run()
     }
 
+    /// A borderless, clear window around a view that draws its own paper and shadow.
+    static func transparentWindow<V: View>(_ view: V) -> NSWindow {
+        let host = NSHostingView(rootView: view)
+        let size = host.fittingSize
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.hasShadow = false
+        w.contentView = host
+        return w
+    }
+
+    /// What the brain's feature commands answer in screenshots.
+    static func sampleAnswer(_ arguments: [String]) -> String? {
+        let next = ISO8601DateFormatter().string(from: Date().addingTimeInterval(15 * 3600))
+        let last = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-9 * 3600))
+        let now = Date().timeIntervalSince1970
+        if arguments.contains("schedules") {
+            return #"{"ok":true,"enabled":true,"zone":"Europe/London","items":["#
+                + #"{"id":"s1","task":"clear my inbox","when":"Weekdays at 9:00","paused":false,"next":"\#(next)","#
+                + #""last":{"at":"\#(last)","outcome":"done","detail":"archived 14"},"history":[]},"#
+                + #"{"id":"s2","task":"send the timesheet to Omar","when":"Fridays at 17:00","paused":true,"history":[]}]}"#
+        }
+        if arguments.contains("memory") {
+            return #"{"ok":true,"enabled":true,"people":["#
+                + #"{"id":"p1","name":"Maria Lopez","aliases":["Maria"],"email":"maria@example.com","handle":"","phone":"","org":"Acme","notes":"Design lead"},"#
+                + #"{"id":"p2","name":"Omar K.","aliases":[],"email":"omar@example.com","handle":"@omar","phone":"","org":"","notes":""}],"#
+                + #""facts":[{"id":"f1","text":"I sign emails with Best, Sam","at":\#(now)}]}"#
+        }
+        if arguments.contains("routines") {
+            return #"{"ok":true,"routines":[{"name":"weekly report","template":"send the weekly report to {to}","target":"Mail","#
+                + #""variables":[{"name":"to","kind":"person","example":"maria@example.com"}],"steps":[],"created":\#(now),"runs":3,"#
+                + #""last_run":\#(now),"usage":"“do the weekly report for Omar”","summary":"Opens Mail, new message, fills To, attaches the report","#
+                + #""example":"send the weekly report to maria@example.com"}]}"#
+        }
+        if arguments.contains("skills") {
+            return #"{"ok":true,"enabled":true,"packs":["#
+                + #"{"id":"mail","name":"Mail","apps":["Mail"],"web":false,"enabled":true},"#
+                + #"{"id":"teams","name":"Microsoft Teams","apps":["Microsoft Teams"],"web":false,"enabled":true},"#
+                + #"{"id":"gmail","name":"Gmail","apps":["Chrome","Safari"],"web":true,"enabled":false}]}"#
+        }
+        if arguments.contains("browser") {
+            return #"{"ok":true,"devices":[{"id":"b1","name":"Chrome on this Mac","paired_at":\#(now - 86400),"last_seen":\#(now),"connected":true}]}"#
+        }
+        if arguments.contains("phone") {
+            return #"{"ok":true,"enabled":true,"preview":false,"listening":true,"url":"https://192.168.1.20:8766","#
+                + #""fingerprint":"4F:9A:12:C0:7E:55:81:3B","pair_code":"48213907","pair_url":"https://192.168.1.20:8766/#pair=48213907","#
+                + #""devices":[{"id":"d1","name":"iPhone","last_seen":"\#(last)"}]}"#
+        }
+        return nil
+    }
+
     /// Sample tasks shaped like the design mock. Never saved to disk.
     static func sample() -> AppState {
         let s = AppState.shared
@@ -91,13 +165,14 @@ enum Shots {
             x.waitedMs = waited
             return x
         }
-        var current = TaskRecord(id: "9", title: "Search for Jev", state: "active", started: now.addingTimeInterval(-6), mode: "background")
+        var current = TaskRecord(id: "9", title: "Download the Q3 deck and give it to Claude for a summary", state: "active",
+                                 started: now.addingTimeInterval(-21), mode: "background")
         current.steps = [
-            step("c1", "say \"search for Jev\"", "Heard \"search for Jev\"", .done, [120, 60, 520, 40, 80, 80]),
-            step("c2", "click 712 116", "Clicked the search field", .done, [90, 40, 610, 60, 210, 130]),
-            step("c3", "type \"Jev\"", "Typed \"Jev\"", .done, [80, 40, 430, 90, 120, 80]),
-            step("c4", "click 852 116", "Press Search", .waiting, []),
-            step("c5", "done \"Check the results\"", "Check the results", .todo, []),
+            step("c1", "open \"Microsoft Teams\"", "Opened Teams", .done, [120, 60, 420, 40, 80, 80]),
+            step("c2", "click 712 116", "Opened Design team", .done, [90, 40, 610, 60, 210, 130]),
+            step("c3", "click 852 316", "Clicking Download", .waiting, []),
+            step("c4", "open \"Claude\"", "Open Claude", .todo, []),
+            step("c5", "attach \"Q3-deck.pdf\"", "Attach Q3-deck.pdf", .todo, []),
         ]
         var t1 = TaskRecord(id: "8", title: "Search for Jev", state: "done", started: now.addingTimeInterval(-600), ended: now.addingTimeInterval(-591.6), mode: "background",
                             notes: ["Typed Jev in Directory and pressed Search after the 3 s confirm. One result, Jev Lindqvist."])

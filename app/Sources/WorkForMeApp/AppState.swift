@@ -432,6 +432,7 @@ final class AppState: ObservableObject {
         Theme.Buddy.speed = cursorSpeed  // didSet does not run in init
         overlay.drawing.setVisibleToModel(drawingsVisible)
         if !drawingOn { overlay.drawing.store.setPaused(true) }
+        overlay.model.markLabel = { [weak self] in self?.stepTag }  // "2 / 5" by the ink circle
     }
 
     /// macOS's own shortcut table and enabled keyboards (read-only preferences).
@@ -891,7 +892,7 @@ final class AppState: ObservableObject {
         let key = TaskBook.run(session: brainSession, task: t.task_id)
         let planned = tasks.first { $0.run == key }?.steps.count ?? 0
         demo = t.state == "done" ? .done(planned: planned, said: demoSaid)
-            : .failed(t.notes?.last ?? "The dry run stopped before it finished.")
+            : .failed(t.notes?.last ?? "The practice run stopped before it finished.")
         forcedMode = nil
         connect()
     }
@@ -1072,7 +1073,7 @@ final class AppState: ObservableObject {
     func insertFinished(ok: Bool, dryRun: Bool) {
         guard insertPending else { return }
         insertPending = false
-        answerNote = !ok ? "Insert did not run" : dryRun ? "Dry run: planned, nothing typed" : "Inserted"
+        answerNote = !ok ? "Insert did not run" : dryRun ? "Practice: planned, nothing typed" : "Inserted"
     }
 
     /// Task ids of this session already in memory (ids restart per brain session).

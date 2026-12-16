@@ -1,6 +1,6 @@
 """The memory book: people and facts the user asked Work For Me to remember.
 
-"Remember that John means John Smith at Acme, john@acme.com" saves a person;
+"Remember that John means John Smith at Acme, john@example.com" saves a person;
 "remember that I sign emails 'Best, Sam'" saves a fact; "forget John" removes
 him. Each request gets only the entries it needs (the people it names, the
 facts that share its words or its app), fenced and labelled untrusted in the

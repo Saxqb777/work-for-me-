@@ -56,7 +56,7 @@ import Testing
     }
 
     @Test func valuesStayData() throws {
-        let home = "/Users/me"
+        let home = "/Users/Shared"
         // Every argument reaches osascript as v:value, after fixed script text.
         let plan = try AppActionPlan.make(AppAction(name: "notes.new", params: ["title": "<b>\"x\" & y</b>", "body": "a\nb"]),
                                           home: home, activate: false)
@@ -66,21 +66,21 @@ import Testing
         #expect(!lines.joined().contains("&lt;b&gt;"))  // the value is not in the script
         #expect(args.allSatisfy { $0.hasPrefix("v:") })
 
-        let mail = try AppActionPlan.make(AppAction(name: "mail.compose", params: ["to": "a@b.co", "subject": "-e do shell script"]),
+        let mail = try AppActionPlan.make(AppAction(name: "mail.compose", params: ["to": "a@example.com", "subject": "-e do shell script"]),
                                           home: home, activate: true)
         guard case .script(let mailLines, let mailArgs, _) = mail else { Issue.record("not a script"); return }
-        #expect(mailArgs == ["v:a@b.co", "v:", "v:", "v:-e do shell script", "v:", "v:1"])
+        #expect(mailArgs == ["v:a@example.com", "v:", "v:", "v:-e do shell script", "v:", "v:1"])
         #expect(!mailLines.contains { $0.contains("send") && !$0.contains("Never") })  // never sends
         #expect(!mailLines.joined().contains("do shell script"))
     }
 
     @Test func plansLinksAndPaths() throws {
-        let home = "/Users/me"
+        let home = "/Users/Shared"
         #expect(try AppActionPlan.make(AppAction(name: "finder.reveal", params: ["path": "~/Downloads/a.pdf"]), home: home, activate: true)
-            == .reveal(path: "/Users/me/Downloads/a.pdf"))
+            == .reveal(path: "/Users/Shared/Downloads/a.pdf"))
         #expect(try AppActionPlan.make(AppAction(name: "finder.open_folder", params: ["path": "~"]), home: home, activate: true)
-            == .openFolder(path: "/Users/me"))
-        let teams = try AppActionPlan.make(AppAction(name: "teams.chat", params: ["to": "a@b.co", "message": "hi & bye"]),
+            == .openFolder(path: "/Users/Shared"))
+        let teams = try AppActionPlan.make(AppAction(name: "teams.chat", params: ["to": "a@example.com", "message": "hi & bye"]),
                                            home: home, activate: true)
         #expect(teams == .url(URL(string: "https://teams.microsoft.com/l/chat/0/0?users=a%40b.co&message=hi%20%26%20bye")!, bundleID: nil))
         let zoom = try AppActionPlan.make(AppAction(name: "zoom.join", params: ["meeting": "123456789"]), home: home, activate: true)

@@ -53,6 +53,7 @@ enum OverlayDemo {
         keep.append(overlay)
         let m = overlay.model
         m.followPointer = false
+        m.markLabel = { "2 / 3" }  // the step tag by the ink circle
 
         // Stage geometry in Quartz points.
         let mainH = CGDisplayBounds(CGMainDisplayID()).height

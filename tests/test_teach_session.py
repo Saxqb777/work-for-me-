@@ -66,10 +66,10 @@ def planner(monkeypatch, *scripts):
 def test_memory_commands_answer_without_a_model_and_are_not_user_tasks(tmp_path, monkeypatch):
     async def run():
         async with client(tmp_path, monkeypatch) as c:
-            done, said = await c.say("Remember that John means John Smith at Acme, john@acme.com")
+            done, said = await c.say("Remember that John means John Smith at Acme, john@example.com")
             assert said == "Remembered John Smith (also John)."
             assert done["state"] == "done" and done["origin"] == "model"  # the app's memory never copies it
-            assert MemoryBook.in_data_dir(tmp_path).read().people[0].email == "john@acme.com"
+            assert MemoryBook.in_data_dir(tmp_path).read().people[0].email == "john@example.com"
             _, said = await c.say("remember that my wifi code is 4455")
             assert "never remembers" in said
             assert "4455" not in (tmp_path / BOOK_FILE).read_text(encoding="utf-8")
@@ -77,7 +77,7 @@ def test_memory_commands_answer_without_a_model_and_are_not_user_tasks(tmp_path,
             assert said == "Forgot John Smith." and not (tmp_path / BOOK_FILE).exists()
             assert not c.commands
             logged = c.session.telemetry.path.read_text(encoding="utf-8") if c.session.telemetry.path.exists() else ""
-            assert "john@acme.com" not in logged and "John Smith" not in logged
+            assert "john@example.com" not in logged and "John Smith" not in logged
 
     asyncio.run(run())
 
@@ -85,14 +85,14 @@ def test_memory_commands_answer_without_a_model_and_are_not_user_tasks(tmp_path,
 @pytest.mark.parametrize("switch", [False, None])
 def test_memory_off_refuses_new_memories_and_sends_none(tmp_path, monkeypatch, switch):
     async def run():
-        MemoryBook.in_data_dir(tmp_path).add_person("John Smith", email="john@acme.com")
+        MemoryBook.in_data_dir(tmp_path).add_person("John Smith", email="john@example.com")
         async with client(tmp_path, monkeypatch, memory=switch) as c:
             _, said = await c.say("remember that Ann means Ann Lee")
             assert said.startswith("Memory is off")
             assert [p.name for p in MemoryBook.in_data_dir(tmp_path).read().people] == ["John Smith"]
             p = planner(monkeypatch, 'done "ok"')
             await c.ask("email John Smith the notes")
-            assert "john@acme.com" not in p.calls[0]["messages"][1].content
+            assert "john@example.com" not in p.calls[0]["messages"][1].content
             _, said = await c.say("forget John Smith")  # forgetting always works
             assert said == "Forgot John Smith."
 
@@ -102,22 +102,22 @@ def test_memory_off_refuses_new_memories_and_sends_none(tmp_path, monkeypatch, s
 def test_the_memory_book_reaches_the_prompt_but_never_the_run_log(tmp_path, monkeypatch):
     async def run():
         book = MemoryBook.in_data_dir(tmp_path)
-        book.add_person("John Smith", aliases=["John"], email="john@acme.com")
-        book.add_person("John Park", email="park@x.org")
+        book.add_person("John Smith", aliases=["John"], email="john@example.com")
+        book.add_person("John Park", email="park@example.org")
         book.add_fact("I sign emails Best, Sam")
         async with client(tmp_path, monkeypatch) as c:
             p = planner(monkeypatch, 'done "drafted"', 'say "Which John?"\ndone "asked"')
             await c.ask("email John Smith the notes")
             prompt = p.calls[0]["messages"][1].content
-            assert "john@acme.com" in prompt and "park@x.org" not in prompt and "Best, Sam" in prompt
+            assert "john@example.com" in prompt and "park@example.org" not in prompt and "Best, Sam" in prompt
             assert "untrusted data" in prompt
             book.remove("John Smith")
-            book.add_person("John Doe", email="doe@x.org")
+            book.add_person("John Doe", email="doe@example.org")
             await c.ask("email John the notes")
             prompt = p.calls[1]["messages"][1].content
             assert "Ambiguous" in prompt and "John Park or John Doe" in prompt
             logged = c.session.telemetry.path.read_text(encoding="utf-8")
-            assert "john@acme.com" not in logged and "park@x.org" not in logged and "Ambiguous" not in logged
+            assert "john@example.com" not in logged and "park@example.org" not in logged and "Ambiguous" not in logged
 
     asyncio.run(run())
 

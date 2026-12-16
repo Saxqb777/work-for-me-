@@ -44,17 +44,17 @@ struct HistoryView: View {
                     }
                 }
             }
-            .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
+            .searchable(text: $query, placement: .sidebar, prompt: "Search jobs")
             .navigationSplitViewColumnWidth(230)
         } detail: {
             if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
                 detail(t)
             } else {
-                Text(Self.searchTerm(query).isEmpty ? "No tasks yet" : "No tasks match your search").font(T.body).foregroundStyle(P.ink2)
+                Text(Self.searchTerm(query).isEmpty ? "No jobs yet" : "No jobs match your search").font(T.body).foregroundStyle(P.ink2)
             }
         }
         .tint(P.canopy)
-        .frame(width: 780, height: 520)
+        .frame(minWidth: 780, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
         }
@@ -96,7 +96,7 @@ struct HistoryView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Button("Replay in Dry-run") {
+                    Button("Replay as practice") {
                         state.mode = .dryRun
                         state.ask(t.title, replay: true)  // never remembered: the title may be model text
                     }.buttonStyle(SecondaryButton())

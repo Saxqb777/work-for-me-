@@ -27,7 +27,7 @@ def cli(tmp_path, capsys):
 
 
 def test_cli_json_adds_edits_removes_and_refuses(cli, tmp_path):
-    code, out, _ = cli("--json", "add-person", "John Smith", "--alias", "John", "--email", "john@acme.com")
+    code, out, _ = cli("--json", "add-person", "John Smith", "--alias", "John", "--email", "john@example.com")
     got = json.loads(out)
     assert code == 0 and got["ok"] and got["enabled"] and got["id"].startswith("p_")
     assert got["people"][0]["aliases"] == ["John"] and out.isascii()
@@ -47,9 +47,9 @@ def test_cli_json_adds_edits_removes_and_refuses(cli, tmp_path):
 
 
 def test_cli_text_lists_and_names_the_file(cli):
-    assert cli("add-person", "Ann Lee", "--email", "ann@x.com")[1] == "remembered Ann Lee\n"
+    assert cli("add-person", "Ann Lee", "--email", "ann@example.net")[1] == "remembered Ann Lee\n"
     code, out, _ = cli()
-    assert code == 0 and "- Ann Lee; email ann@x.com" in out and FILE_NAME in out
+    assert code == 0 and "- Ann Lee; email ann@example.net" in out and FILE_NAME in out
     code, _, err = cli("add-fact", "the door code is 1234")
     assert code == 1 and "error:" in err
 
@@ -141,8 +141,8 @@ def test_the_apps_argument_lists_parse_as_meant():
     def parse(*argv):
         return build_parser().parse_args(list(argv))
 
-    a = parse("memory", "--json", "add-person", "--alias=J", "--email=j@x.com", "--", "-John")
-    assert (a.memory_cmd, a.name, a.aliases, a.email) == ("add-person", "-John", ["J"], "j@x.com")
+    a = parse("memory", "--json", "add-person", "--alias=J", "--email=j@example.net", "--", "-John")
+    assert (a.memory_cmd, a.name, a.aliases, a.email) == ("add-person", "-John", ["J"], "j@example.net")
     a = parse("memory", "--json", "edit", "--name=John Smith", "--no-aliases", "--org=", "--", "p_1")
     assert (a.key, a.new_name, a.no_aliases, a.org, a.email) == ("p_1", "John Smith", True, "", None)
     assert parse("memory", "--json", "add-fact", "--", "-x").text == "-x"

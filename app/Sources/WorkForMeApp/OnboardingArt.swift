@@ -213,16 +213,22 @@ struct PracticeStage: View {
                     .fixedSize()
                     .offset(x: 470, y: 64)
             }
-            // The Drop's tip sits on the target.
-            BuddyView(state: buddy).scaleEffect(1.4)
-                .frame(width: 28, height: 28)
-                .offset(x: target.x - 4, y: target.y - 4)
+            // The ink circle around what it is about to click, with its step tag.
             if phase.running && phase != .asked {
-                Text(phase.caption).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 10).frame(height: 26)
-                    .background(Capsule().fill(ballpoint))
+                // Round the whole field, or the whole button (the field row is centred at y 77).
+                let ring: (center: CGPoint, rx: CGFloat) = target == Self.field
+                    ? (CGPoint(x: 281, y: 77), 128) : (CGPoint(x: 442, y: 77), 52)
+                Canvas { ctx, _ in
+                    ctx.stroke(InkLoop.path(center: ring.center, rx: ring.rx, ry: 22), with: .color(ballpoint),
+                               style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                }
+                .frame(width: 720, height: OnboardingView.practiceHeight)
+                .allowsHitTesting(false)
+                Text(phase.caption).font(.system(size: 11.5, weight: .bold, design: .monospaced)).foregroundStyle(.white)
+                    .padding(.horizontal, 8).frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(ballpoint))
                     .fixedSize()
-                    .offset(x: target.x + 30, y: target.y + 22)
+                    .offset(x: ring.center.x + ring.rx * 0.4, y: ring.center.y + 26)
             }
         }
         .frame(width: 720, height: OnboardingView.practiceHeight)

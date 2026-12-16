@@ -110,8 +110,12 @@ public final class BuddyModel: ObservableObject {
         public let point: CGPoint
         public let start: Double
         public var landed: Double?
+        /// "2 / 5": which step of the job this is, printed in a tag by the loop.
+        public var label: String?
     }
     @Published public private(set) var mark: Mark?
+    /// The tag for the next loop (the job's step), asked when a loop starts.
+    public var markLabel: (() -> String?)?
 
     /// Drop the loop now (a demo placing the companion, or nothing to circle).
     public func clearMark() { mark = nil }
@@ -126,7 +130,7 @@ public final class BuddyModel: ObservableObject {
         }
         // The loop finishes drawing as the companion arrives, never before now.
         let arrive = flight.map { $0.startTime + $0.duration } ?? Self.now
-        mark = Mark(point: target, start: max(Self.now, arrive - InkMark.drawSeconds), landed: nil)
+        mark = Mark(point: target, start: max(Self.now, arrive - InkMark.drawSeconds), landed: nil, label: markLabel?())
     }
 
     public var followPointer = true

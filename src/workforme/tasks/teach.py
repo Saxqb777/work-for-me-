@@ -2,7 +2,7 @@
 
 After a task the user asked for finishes, "save that as weekly report" keeps
 it as a named routine. The words of the request that the task typed become
-variables: "send the weekly report to maria@acme.com" typed into the To field
+variables: "send the weekly report to maria@example.com" typed into the To field
 becomes "send the weekly report to {to}". "Do the weekly report for Omar" (or
 the template itself with new words) replays it.
 

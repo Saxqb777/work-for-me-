@@ -3,15 +3,14 @@ import SwiftUI
 import Testing
 @testable import WorkForMeApp
 
-/// Public #854, #1007: the real SwiftUI command box, laid out off screen with
-/// the height limit of a 1920x1080 display (CommandBox.maxHeight). It has its
-/// width before AppKit places it, grows to fit, then scrolls a long task inside
+/// Public #854, #1007: the real SwiftUI receipt, laid out off screen with the
+/// height limit of a 1920x1080 display (CommandBox.maxHeight). It has its
+/// width before AppKit places it, grows to fit, then scrolls a long job inside
 /// the limit with the footer still in place, and shrinks back when it ends.
-/// After the test in public PR #854.
 @MainActor
-@Test func commandBoxGrowsToFitThenScrollsWithinTheScreenAndShrinks() async throws {
+@Test func receiptGrowsToFitThenScrollsWithinTheScreenAndShrinks() async throws {
     _ = NSApplication.shared
-    let suite = "ai.workforme.popover-layout-tests"
+    let suite = "ai.workforme.receipt-layout-tests"
     let store = try #require(UserDefaults(suiteName: suite))
     store.removePersistentDomain(forName: suite)
     defer { store.removePersistentDomain(forName: suite) }
@@ -21,10 +20,11 @@ import Testing
     state.status = .connected
     state.tasks = []
     let limit: CGFloat = 937  // CommandBox.maxHeight on a 1920x1080 display with the Dock
-    let host = PopoverView(state: state, maximumHeight: limit).makeController()
-    // AppKit places the popover from this size, before the first window layout.
-    #expect(host.preferredContentSize.width == 360)
-    #expect(host.view.frame.width == 360)
+    let width = ReceiptView.panelWidth
+    let host = ReceiptView(state: state, maximumHeight: limit).makeController()
+    // The panel is placed from this size, before the first window layout.
+    #expect(host.preferredContentSize.width == width)
+    #expect(host.view.frame.width == width)
     let window = NSWindow(contentViewController: host)
     defer { window.orderOut(nil) }
 
@@ -40,7 +40,7 @@ import Testing
     func settle(overflow: Bool) async throws -> CGSize {
         for _ in 0..<200 {
             host.view.layoutSubtreeIfNeeded()
-            let size = host.sizeThatFits(in: CGSize(width: 360, height: limit))
+            let size = host.sizeThatFits(in: CGSize(width: width, height: limit))
             if let scroll = scrollView(in: host.view), let doc = scroll.documentView,
                scroll.contentSize.height > 0, doc.frame.height >= scroll.contentSize.height,
                (doc.frame.height > scroll.contentSize.height) == overflow,
@@ -49,12 +49,12 @@ import Testing
             }
             try await Task.sleep(for: .milliseconds(10))
         }
-        Issue.record("the command box did not settle with overflow = \(overflow)")
-        return host.sizeThatFits(in: CGSize(width: 360, height: limit))
+        Issue.record("the receipt did not settle with overflow = \(overflow)")
+        return host.sizeThatFits(in: CGSize(width: width, height: limit))
     }
 
     let idle = try await settle(overflow: false)
-    #expect(idle.width == 360 && idle.height < limit)
+    #expect(idle.width == width && idle.height < limit)
     var task = TaskRecord(id: "1", title: "Test", state: "active", started: Date(), mode: "background")
     task.steps = (1...60).map { Step(id: String($0), line: "test", text: "Step \($0)", status: .done) }
     state.tasks = [task]

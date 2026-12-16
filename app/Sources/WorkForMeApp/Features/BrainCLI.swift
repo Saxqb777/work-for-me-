@@ -20,6 +20,11 @@ enum BrainCLI {
     /// with the decoded answer, or nil when the brain did not answer.
     static func run<T: Decodable>(_ arguments: [String], as type: T.Type, appPath: String, queue: DispatchQueue,
                                   timeout: Double = 30, done: @escaping (T?) -> Void) -> Bool {
+        if let sample {  // `--shot`: sample answers, no brain is run
+            let got = sample(arguments).flatMap { lastJSON(T.self, from: Data($0.utf8)) }
+            DispatchQueue.main.async { done(got) }
+            return true
+        }
         guard let cmd = try? BrainLaunch.pythonCommand(
             arguments, install: BrainProcess.readInstall(), bundlePath: appPath,
             uvCandidates: BrainProcess.uvCandidates, exists: { FileManager.default.fileExists(atPath: $0) })
@@ -33,4 +38,7 @@ enum BrainCLI {
     }
 
     static let noAnswer = "The brain did not answer. Try again in a moment."
+
+    /// Screenshots set this: the JSON line to answer for these arguments.
+    nonisolated(unsafe) static var sample: (([String]) -> String?)?
 }

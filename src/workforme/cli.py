@@ -1421,7 +1421,7 @@ def build_parser() -> argparse.ArgumentParser:
     msub = memory.add_subparsers(dest="memory_cmd")
     msub.add_parser("list", help="show everyone and everything remembered (the default)")
     for name, helptext in (
-        ("add-person", 'add someone: workforme memory add-person "John Smith" --alias John --email john@acme.com'),
+        ("add-person", 'add someone: workforme memory add-person "John Smith" --alias John --email john@example.com'),
         ("edit", "change someone (by name, alias or id); an empty value clears a field"),
     ):
         mp = msub.add_parser(name, help=helptext)

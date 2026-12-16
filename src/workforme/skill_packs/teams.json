@@ -11,6 +11,6 @@
     "Search: click the search box at the top of the window."
   ],
   "action_lines": [
-    "action teams.chat to=\"name@company.com\" message=\"...\" opens a chat with the message filled in; the user sends it."
+    "action teams.chat to=\"name@example.com\" message=\"...\" opens a chat with the message filled in; the user sends it."
   ]
 }

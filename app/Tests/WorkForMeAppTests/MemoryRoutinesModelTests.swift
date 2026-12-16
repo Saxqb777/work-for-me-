@@ -10,7 +10,7 @@ struct MemoryRoutinesModelTests {
     @Test func memoryAnswerDecodesTheBrainsOutput() throws {
         let out = """
         note: something printed before the answer
-        {"ok": true, "error": null, "enabled": true, "people": [{"id": "p_cd41f98a", "name": "John Smith", "aliases": ["John"], "email": "john@acme.com", "handle": "", "phone": "", "org": "Acme", "notes": ""}], "facts": [{"id": "f_2b61192c", "text": "I sign emails Best, Sam", "at": 1797436573.5392692}], "id": "f_2b61192c"}
+        {"ok": true, "error": null, "enabled": true, "people": [{"id": "p_cd41f98a", "name": "John Smith", "aliases": ["John"], "email": "john@example.com", "handle": "", "phone": "", "org": "Acme", "notes": ""}], "facts": [{"id": "f_2b61192c", "text": "I sign emails Best, Sam", "at": 1797436573.5392692}], "id": "f_2b61192c"}
         """
         let got = try #require(MemoryBookCommand.parse(Data(out.utf8)))
         #expect(got.ok && got.enabled && got.id == "f_2b61192c")
@@ -23,8 +23,8 @@ struct MemoryRoutinesModelTests {
 
     @Test func memoryArgumentsKeepValuesOutOfTheOptions() {
         let m = MemoryBookCommand.module
-        #expect(MemoryBookCommand.addPersonArguments(name: "-John", fields: .init(aliases: ["J"], email: "j@x.com"))
-            == m + ["add-person", "--alias=J", "--email=j@x.com", "--", "-John"])
+        #expect(MemoryBookCommand.addPersonArguments(name: "-John", fields: .init(aliases: ["J"], email: "j@example.net"))
+            == m + ["add-person", "--alias=J", "--email=j@example.net", "--", "-John"])
         // Edit: "" clears a field and [] removes every other name; nil leaves it.
         #expect(MemoryBookCommand.editArguments(key: "p_1", name: "John Smith", fields: .init(aliases: [], org: ""))
             == m + ["edit", "--name=John Smith", "--no-aliases", "--org=", "--", "p_1"])

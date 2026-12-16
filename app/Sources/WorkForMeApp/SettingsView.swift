@@ -62,13 +62,13 @@ struct SettingsView: View {
             }
         }
         .tint(P.canopy)
-        .frame(width: 700, height: 520)
+        .frame(minWidth: 700, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
     }
 
     var general: some View {
         Form {
             Section(header: FormHeader("Behaviour")) {
-                LabeledContent("Input mode") {
+                LabeledContent("Mode for new jobs") {
                     ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -82,8 +82,13 @@ struct SettingsView: View {
                     }
                     Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
-                Toggle("Show the buddy", isOn: $state.showBuddy)
-                Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle(isOn: $state.showBuddy) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Circle what it's about to click")
+                        Text("An ink circle and the step number, on screen, just before each click.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
             }
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {
@@ -135,8 +140,8 @@ struct SettingsView: View {
             }
             Toggle(isOn: $state.driveConsent) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Allow Drive mode")
-                    Text("Drive uses your real mouse and keyboard. Press Esc twice to stop.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Let it use my mouse")
+                    Text("Turns on \u{201C}Use my mouse\u{201D}: it moves your real mouse and types on your keyboard. Press Esc twice to stop.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.ink2) }
@@ -145,7 +150,7 @@ struct SettingsView: View {
                     ForEach(PointerTolerance.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(state.pointerTolerance.note + " Used in Drive and Dry-run.").font(T.callout).foregroundStyle(P.ink2)
+                Text(state.pointerTolerance.note + " Used when it uses your mouse, and in Practice.").font(T.callout).foregroundStyle(P.ink2)
             }
         }
     }

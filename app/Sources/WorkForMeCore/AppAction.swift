@@ -363,7 +363,7 @@ public enum AppActionPlan: Equatable, Sendable {
         "end arg",
     ]
 
-    /// Splits "a@x.com,b@y.com" into a list (`split(s)`); "" -> {}.
+    /// Splits "a@example.net,b@example.org" into a list (`split(s)`); "" -> {}.
     static let splitHelper = [
         "on split(s)",
         "if s is \"\" then return {}",
@@ -390,7 +390,7 @@ public enum AppActionPlan: Equatable, Sendable {
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    /// "~/Downloads/a.pdf" -> "/Users/me/Downloads/a.pdf".
+    /// "~/Downloads/a.pdf" -> "/Users/Shared/Downloads/a.pdf".
     static func absolute(_ path: String, home: String) -> String {
         let h = home.hasSuffix("/") ? String(home.dropLast()) : home
         return path == "~" ? h : h + "/" + path.dropFirst(2)

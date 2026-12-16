@@ -77,17 +77,17 @@ func spoken(_ step: OnboardingStep, _ state: AppState) async -> [OBAccessibility
 
 /// What each screen must give VoiceOver, controls and text.
 let expectedLabels: [OnboardingStep: [String]] = [
-    .agent: ["Step 1 of 3: Agent", "Pick your agent", "Signed in on this Mac", "Use ChatGPT", "Check again",
+    .agent: ["Step 1 of 3: Your AI", "Pick your agent", "Signed in on this Mac", "Use ChatGPT", "Check again",
              "Configure manually", "Just looking? Use the Demo model", "Skip", "Continue"],
-    .share: ["Step 1 of 3: Agent, what is sent", "What is sent, and to whom", "Work For Me sends your screen",
+    .share: ["Step 1 of 3: Your AI, what is sent", "What is sent, and to whom", "Work For Me sends your screen",
              "Share: Whole screen", "Share: Private mode: one app", "Back", "I understand"],
-    .permissions: ["Step 2 of 3: Permissions", "Let Work For Me see, hear and act", "Accessibility: ", "Screen Recording: ",
+    .permissions: ["Step 2 of 3: Access", "Let Work For Me see, hear and act", "Accessibility: ", "Screen Recording: ",
                    "Microphone: ", "Back", "Continue"],
-    .voice: ["Step 3 of 3: Voice", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
+    .voice: ["Step 3 of 3: Talk", "Talk to it", "to talk, in any app", "Speech to text", "Download Parakeet v3",
              "Cloud speech to text", "Also speak replies", "Reply voice: On this Mac", "Reply voice: OpenAI",
              "Play a test reply", "Skip", "Continue"],
-    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen", "Mode: Background",
-                "Mode: Guide", "Press Escape twice to stop everything", "asks first", "to open Work For Me from any app",
+    .practice: ["Practice, optional", "Try it safely", "Show me", "Practice: ", "on your screen", "Mode: Do it",
+                "Mode: Show me", "Press Escape twice to stop everything", "asks first", "to open Work For Me from any app",
                 "Open Work For Me at login", "Remember my recent tasks", "Back", "Done"],
 ]
 

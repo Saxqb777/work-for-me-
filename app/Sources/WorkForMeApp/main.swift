@@ -5,11 +5,12 @@ import WorkForMeClient
 import WorkForMeCore
 import SwiftUI
 
-// Work For Me: menu-bar app. The Drop lives on screen; this shell is the quiet
-// utility around it (popover, onboarding, settings, history).
+// Work For Me: menu-bar app. A command bar to give it a job, a receipt under
+// the menu-bar icon that prints each step, an ink circle on screen around what
+// it is about to click, and one Jobs window for everything else.
 //
 //   WorkForMe.app                      normal launch
-//   WorkForMeApp --shot popover|onboarding|settings|history [--theme light|dark] [--frame-file PATH]
+//   WorkForMeApp --shot bar|receipt|receipt-ok|jobs-…|onboarding|… [--theme light|dark] [--frame-file PATH]
 //                                     render one window with sample data for screenshots
 //                                     (no brain connection, no microphone, no prompts)
 //   Work For Me --self-test DIR          onboarding to the Demo model and a dry run with the
@@ -18,17 +19,20 @@ import SwiftUI
 //                                     every onboarding screen to PNG (ImageRenderer, light
 //                                     and dark); needs no visible screen
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState.shared
     var statusItem: NSStatusItem?
-    let popover = NSPopover()
     var windows: [String: NSWindow] = [:]
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
-    /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
-    var commandPanel: NSPanel?
+    /// The job receipt under the menu-bar icon, and the command bar.
+    lazy var receipt = ReceiptController(state: state)
+    lazy var bar = CommandBarController(state: state)
+    /// The Jobs window's tab (Jobs, Scheduled, ..., Settings).
+    let jobsTab = JobsSelection()
     private var indicatorObserver: AnyCancellable?
+    private var listeningObserver: AnyCancellable?
     /// Built-in updates (design: src/workforme/update.py): nothing is asked until the user clicks
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
@@ -70,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let u = UpdateController(state: state)
         u.changed = { [weak self] in self?.refreshUpdateItem() }
         state.openUpdate = { [weak self, weak u] in
-            self?.popover.performClose(nil)
+            self?.receipt.hide()
             u?.menuAction()
         }
         updates = u
@@ -79,16 +83,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusIcon.image(running: false)
         item.button?.target = self
-        item.button?.action = #selector(togglePopover)
+        item.button?.action = #selector(statusClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         item.button?.setAccessibilityLabel("Work For Me")
         statusItem = item
 
-        popover.behavior = .transient
-        popover.delegate = self
+        receipt.statusItem = item
+        receipt.openJobs = { [weak self] tab in self?.openJobs(tab) }
+        receipt.newJob = { [weak self] in
+            guard let self else { return }
+            if self.state.current == nil { self.receipt.hide() }
+            self.openCommandBox()
+        }
+        bar.submitted = { [weak self] in
+            // The job prints on the receipt; while the brain starts, it says so there.
+            self?.receipt.show(pinned: false)
+            self?.receipt.hideSoon(after: 12)
+        }
 
         state.overlay.model.visible = state.showBuddy
-        state.overlay.model.followPointer = state.followCursor
+        state.overlay.model.followPointer = false  // nothing follows the pointer any more
         state.overlay.show()
         indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
             .combineLatest(state.$label, state.$listening)
@@ -96,6 +110,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
             }
+        // Holding the talk shortcut shows the bar with what it hears, without
+        // taking the keyboard from the app you are in.
+        listeningObserver = state.$listening.removeDuplicates().dropFirst().sink { [weak self] on in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if on {
+                    self.bar.show(listening: true)
+                } else {
+                    self.bar.listeningEnded()
+                    self.receipt.show(pinned: false)
+                    self.receipt.hideSoon(after: 12)
+                }
+            }
+        }
         state.showDisclosure = { [weak self] in
             guard let self, self.windows["onboarding"]?.isVisible != true else { return }
             self.show("disclosure")
@@ -113,82 +141,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
     /// The consent already given stays; the disclosure page asks again only for a new company.
     func rerunOnboarding() {
-        windows["settings"]?.close()
+        windows["jobs"]?.close()
         windows["onboarding"]?.close()
         windows["onboarding"] = nil
         show("onboarding")
     }
 
-    /// Opening Work For Me again (Dock, Finder, Spotlight) opens the command box,
-    /// so it is reachable even when the menu-bar icon hides behind the notch.
+    /// Opening Work For Me again (Dock, Finder, Spotlight) opens the command
+    /// bar, so it is reachable even when the menu-bar icon hides behind the notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !state.onboarded { show("onboarding") } else { openCommandBox() }
         return false
     }
 
-    /// The command box: the popover under the menu-bar icon when the icon is
-    /// on screen and clear of the notch, else a floating window (CommandBox).
+    /// The open shortcut, the receipt's New job, and reopening the app.
     func openCommandBox() {
-        NSApp.activate(ignoringOtherApps: true)
-        showCommandBox()
-    }
-
-    /// The menu-bar click and the open shortcut both come here. The popover
-    /// is sized for the screen of the icon before it is shown, and checked
-    /// once shown: if any of it is outside that screen's visible frame
-    /// (under the menu bar, behind the notch, past an edge), the floating
-    /// window opens on that screen instead (public #1007, #854).
-    func showCommandBox() {
-        guard !popover.isShown else { return }
-        if let p = commandPanel, p.isVisible {  // already open, maybe because the popover did not fit
-            p.makeKeyAndOrderFront(nil)
-            return
-        }
-        guard commandBoxPresentation == .popover, let b = statusItem?.button, let screen = b.window?.screen else {
-            showCommandPanel()
-            return
-        }
-        commandPanel?.close()
-        popover.contentViewController = commandView(on: screen).makeController()
-        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
-    }
-
-    func commandView(on screen: NSScreen) -> PopoverView {
-        PopoverView(state: state, openSettings: { [weak self] in self?.show("settings") },
-                    openHistory: { [weak self] in self?.show("history") },
-                    maximumHeight: CommandBox.maxHeight(visibleFrame: screen.visibleFrame))
-    }
-
-    /// Watches the shown popover's window; AppKit can move or grow it after
-    /// it opens (the opening animation, content that grows).
-    private var popoverWatch: [NSObjectProtocol] = []
-
-    func popoverDidShow(_ notification: Notification) {
-        guard let w = popover.contentViewController?.view.window else { return }
-        let check: @Sendable (Notification) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.keepPopoverOnScreen() }
-        }
-        popoverWatch = [NSWindow.didResizeNotification, NSWindow.didMoveNotification].map {
-            NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main, using: check)
-        }
-        keepPopoverOnScreen()
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        popoverWatch.forEach(NotificationCenter.default.removeObserver)
-        popoverWatch = []
-    }
-
-    /// The popover's content (the box under its arrow) must lie inside the
-    /// visible frame of its screen; otherwise it gives way to the floating
-    /// window there, which is always placed inside it.
-    func keepPopoverOnScreen() {
-        guard popover.isShown, let v = popover.contentViewController?.view, let w = v.window,
-              let screen = w.screen ?? statusItem?.button?.window?.screen else { return }
-        let content = w.convertToScreen(v.convert(v.bounds, to: nil))
-        if CommandBox.fits(content, in: screen.visibleFrame) { return }
-        popover.performClose(nil)
-        showCommandPanel(on: screen)
+        bar.show()
     }
 
     /// macOS acts on this shortcut itself: an input-source shortcut
@@ -197,78 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         SystemShortcuts.holds(s, symbolicHotKeys: AppState.symbolicHotKeys, keyboardSources: AppState.keyboardSources)
     }
 
-    var commandBoxPresentation: CommandBox.Presentation {
-        guard let b = statusItem?.button, let w = b.window else { return .floating }
-        let frame = w.convertToScreen(b.convert(b.bounds, to: nil))
-        let screen = w.screen
-        let notch = screen.flatMap { CommandBox.notch(leftArea: $0.auxiliaryTopLeftArea, rightArea: $0.auxiliaryTopRightArea) }
-        return CommandBox.presentation(button: frame, visible: w.occlusionState.contains(.visible),
-                                       screen: screen?.frame, notch: notch)
-    }
-
-    /// Keeps the floating window inside its screen's visible frame as its
-    /// content grows (an NSWindow grows up from its bottom edge); removed
-    /// when the window closes.
-    private var panelWatch: [NSObjectProtocol] = []
-
-    /// The floating command box, on `screen` or else the screen the pointer
-    /// is on, sized for it and placed inside its visible frame. Work For Me is
-    /// made the active app first, so typing and Esc go to the box even when
-    /// it opens from a menu-bar click (or the popover fallback) while
-    /// another app is in front.
-    func showCommandPanel(on screen: NSScreen? = nil) {
-        NSApp.activate(ignoringOtherApps: true)
-        popover.performClose(nil)
-        if let p = commandPanel, p.isVisible, screen == nil || p.screen == screen {
-            p.makeKeyAndOrderFront(nil)
-            return
-        }
-        commandPanel?.close()
-        let screens = NSScreen.screens
-        let pointer = CommandBox.visibleFrame(at: NSEvent.mouseLocation, screens: screens.map { ($0.frame, $0.visibleFrame) })
-        guard let screen = screen ?? screens.first(where: { $0.visibleFrame == pointer }) ?? NSScreen.main else { return }
-        let host = NSHostingController(rootView: commandView(on: screen).background(P.surface))
-        host.sizingOptions = [.preferredContentSize]
-        host.view.setFrameSize(host.preferredContentSize)  // placed from its real size, as the popover
-        let p = NSPanel(contentViewController: host)
-        p.styleMask = [.titled, .closable, .fullSizeContentView]
-        p.title = "Work For Me"
-        p.titleVisibility = .hidden
-        p.titlebarAppearsTransparent = true
-        p.level = .floating
-        p.hidesOnDeactivate = false
-        p.isReleasedWhenClosed = false
-        p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        p.setAccessibilityLabel("Work For Me command box")
-        p.setFrameOrigin(CommandBox.floatingOrigin(size: p.frame.size, visibleFrame: screen.visibleFrame))
-        stopPanelWatch()
-        let center = NotificationCenter.default
-        panelWatch = [
-            center.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak p] _ in
-                MainActor.assumeIsolated {
-                    guard let p else { return }
-                    let inside = CommandBox.clamped(p.frame, to: (p.screen ?? screen).visibleFrame)
-                    if inside != p.frame { p.setFrame(inside, display: true) }
-                }
-            },
-            center.addObserver(forName: NSWindow.willCloseNotification, object: p, queue: .main) { [weak self] note in
-                MainActor.assumeIsolated {
-                    // Only this window's close: a replaced window's close must not drop the new one's watch.
-                    guard let self, (note.object as? NSWindow) === self.commandPanel else { return }
-                    self.stopPanelWatch()
-                }
-            },
-        ]
-        commandPanel = p
-        p.makeKeyAndOrderFront(nil)
-    }
-
-    func stopPanelWatch() {
-        panelWatch.forEach(NotificationCenter.default.removeObserver)
-        panelWatch = []
-    }
-
-    /// Talk (hold), open the command box, and the optional extra stop
+    /// Talk (hold), open the command bar, and the optional extra stop
     /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
         hotkey = nil
@@ -337,20 +234,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    @objc func togglePopover() {
+    /// Left click: the receipt (what it is doing, recent jobs). Right click: the menu.
+    @objc func statusClicked() {
         guard let b = statusItem?.button else { return }
         if let e = NSApp.currentEvent, e.type == .rightMouseUp || e.modifierFlags.contains(.control) {
-            popover.performClose(nil)
+            receipt.hide()
             statusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
             return
         }
-        if popover.isShown {
-            popover.performClose(nil)
-        } else if let p = commandPanel, p.isVisible {
-            p.close()
-        } else {
-            showCommandBox()
-        }
+        receipt.toggle()
     }
 
     /// Right-click (or Control-click) on the menu-bar icon.
@@ -370,14 +262,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             m.addItem(.separator())
         }
+        let job = NSMenuItem(title: "New Job…", action: #selector(newJobAction), keyEquivalent: "")
+        job.target = self
+        m.addItem(job)
+        let jobs = NSMenuItem(title: "Jobs…", action: #selector(openJobsWindow), keyEquivalent: "")
+        jobs.target = self
+        m.addItem(jobs)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
+        m.addItem(.separator())
         m.addItem(withTitle: "Quit Work For Me", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
 
-    @objc func openSettingsWindow() { show("settings") }
+    @objc func openSettingsWindow() { openJobs(.settings) }
+    @objc func openJobsWindow() { openJobs(.jobs) }
+    @objc func newJobAction() { openCommandBox() }
+
+    /// The one Jobs window, on `tab`.
+    func openJobs(_ tab: JobsTab) {
+        receipt.hide()
+        bar.close()
+        jobsTab.tab = tab
+        let w = windows["jobs"] ?? {
+            let w = JobsWindow.make(state: state, selection: jobsTab)
+            w.center()
+            windows["jobs"] = w
+            return w
+        }()
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     /// The app menu's update item follows the update phase (title, progress, enabled).
     func refreshUpdateItem() {
@@ -387,7 +303,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func show(_ name: String) {
-        popover.performClose(nil)
+        // Settings and History are tabs of the Jobs window.
+        if name == "settings" { openJobs(.settings); return }
+        if name == "history" { openJobs(.jobs); return }
+        receipt.hide()
         if let w = windows[name] {
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -432,7 +351,7 @@ enum AppWindows {
             view = AnyView(DisclosureView(state: state, done: onboardingDone))
             title = "What Work For Me sends"
         default:
-            view = AnyView(PopoverView(state: state).background(P.surface))
+            view = AnyView(ReceiptView(state: state))
         }
         let host = NSHostingController(rootView: view)
         let w = NSWindow(contentViewController: host)

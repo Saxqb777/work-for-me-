@@ -67,6 +67,11 @@ make_app() {
     # The ticket typeface (Courier Prime, SIL OFL 1.1) ships with the app.
     mkdir -p "$app/Contents/Resources/Fonts"
     cp Resources/Fonts/*.ttf Resources/Fonts/OFL.txt "$app/Contents/Resources/Fonts/"
+    # The browser extension, so Jobs > Browser can show the folder to load.
+    if [ -d ../clients/browser-extension ]; then
+      rm -rf "$app/Contents/Resources/browser-extension"
+      cp -R ../clients/browser-extension "$app/Contents/Resources/browser-extension"
+    fi
   fi
   printf 'APPL????' > "$app/Contents/PkgInfo"
   if [ -n "$SIGN_ID" ]; then

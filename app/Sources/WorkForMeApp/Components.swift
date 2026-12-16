@@ -60,13 +60,13 @@ struct Keycap: View {
     }
 }
 
-/// Dry-run | Background | Drive | Guide, styled like the mock (white selected segment on a sunken track).
+/// Do it | Show me | Practice | Use my mouse, as a segmented track (Settings).
 struct ModeSegments: View {
     @Binding var mode: InputMode
     var driveAllowed: Bool
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(InputMode.allCases, id: \.self) { m in
+            ForEach(InputMode.shown, id: \.self) { m in
                 let disabled = m == .drive && !driveAllowed
                 Button { if !disabled { mode = m } } label: {
                     Text(m.title)
@@ -83,7 +83,7 @@ struct ModeSegments: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(disabled ? "Turn on Allow Drive mode in Settings first" : m.note)
+                .help(disabled ? "Turn on \u{201C}Let it use my mouse\u{201D} in Settings > Safety first" : m.note)
                 .accessibilityLabel(m.title)
                 .accessibilityAddTraits(mode == m ? .isSelected : [])
             }
@@ -97,24 +97,28 @@ struct ModeSegments: View {
 extension InputMode {
     var title: String {
         switch self {
-        case .dryRun: return "Dry-run"
-        case .background: return "Background"
-        case .drive: return "Drive"
-        case .guide: return "Guide"
+        case .background: return "Do it"
+        case .guide: return "Show me"
+        case .dryRun: return "Practice"
+        case .drive: return "Use my mouse"
         }
     }
     var note: String {
         switch self {
-        case .dryRun: return "Shows what it would do. Nothing is clicked."
-        case .background: return "Acts in your apps while you keep working. Your pointer stays put."
-        case .drive: return "Uses your real mouse and keyboard. Move to take over."
-        case .guide: return "Explains, points and draws. You do the clicking; it never acts."
+        case .background: return "Works in your apps. Pointer stays put."
+        case .guide: return "Points and explains. You click."
+        case .dryRun: return "Shows each step. Clicks nothing."
+        case .drive: return "Uses your mouse. Move yours to stop."
         }
     }
+    /// The order modes are offered in: the everyday one first, the one that
+    /// takes over the mouse last.
+    static let shown: [InputMode] = [.background, .guide, .dryRun, .drive]
 }
 
-/// 16 pt mark for a step or task: an ink tick when done, a canary square for
-/// the step it is on, a pink dot when it needs you, a red cross when it failed.
+/// 16 pt mark for a step or task: an ink tick when done, a play mark for the
+/// step it is on (printed on canary), a dot when it needs you (on pink), an
+/// empty box for a step still to come, a red cross when it failed.
 struct StepGlyph: View {
     let status: Step.Status
     var time: Double = 0
@@ -124,14 +128,15 @@ struct StepGlyph: View {
             case .done:
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(P.landed)
             case .active:
-                RoundedRectangle(cornerRadius: 2).fill(P.canary).frame(width: 10, height: 10)
-                RoundedRectangle(cornerRadius: 2).stroke(P.onCopy.opacity(0.55), lineWidth: 1).frame(width: 10, height: 10)
+                // A canary square, so it reads off the canary row too (History).
+                RoundedRectangle(cornerRadius: 2.5).fill(P.canary).frame(width: 12, height: 12)
+                Image(systemName: "play.fill").font(.system(size: 6.5, weight: .bold)).foregroundStyle(P.onCopy)
             case .waiting:
                 // Drawn on the pink row: dark ink reads in light and dark mode.
                 Circle().stroke(P.onCopy, lineWidth: 1.2).frame(width: 10, height: 10)
                 Circle().fill(P.onCopy).frame(width: 4, height: 4)
             case .todo:
-                Circle().stroke(P.ink3, lineWidth: 1).frame(width: 9, height: 9)
+                RoundedRectangle(cornerRadius: 1.5).stroke(P.ink3, lineWidth: 1).frame(width: 9, height: 9)
             case .failed:
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.cutaway)
             }

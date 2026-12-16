@@ -30,9 +30,9 @@ def test_remember_a_person_with_an_alias_org_and_contacts():
     cmd = parse_command("Remember that John means John Smith at Acme.")
     assert cmd.kind == "person"
     assert cmd.person == {"name": "John Smith", "aliases": ["John"], "org": "Acme"}
-    cmd = parse_command("please remember Maria is maria.lopez@acme.com, +1 555 010 2030")
+    cmd = parse_command("please remember Maria is maria.lopez@example.com, +1 555 010 2030")
     assert cmd.person["name"] == "Maria"
-    assert cmd.person["email"] == "maria.lopez@acme.com" and cmd.person["phone"] == "+1 555 010 2030"
+    assert cmd.person["email"] == "maria.lopez@example.com" and cmd.person["phone"] == "+1 555 010 2030"
     cmd = parse_command("remember that Sam is @sam_k on Slack")
     assert cmd.person == {"name": "Sam", "handle": "@sam_k", "notes": "on Slack"}
 
@@ -83,10 +83,10 @@ def test_secret_contact_fields_are_refused_too(book):
 def test_apply_command_replies_and_merges(book):
     say = lambda text: apply_command(book, parse_command(text))  # noqa: E731
     assert say("remember that John means John Smith at Acme") == "Remembered John Smith (also John)."
-    assert say("remember that John Smith is john@acme.com") == "Updated John Smith (also John)."
+    assert say("remember that John Smith is john@example.com") == "Updated John Smith (also John)."
     assert say("remember that I sign emails Best, Sam") == "Remembered."
     assert say("remember that I sign emails best, sam") == "I already remember that."
-    assert "john@acme.com" in say("what do you remember about John?")
+    assert "john@example.com" in say("what do you remember about John?")
     assert say("what do you remember") == "I remember 1 people and 1 facts. See Settings > Memory."
     assert say("forget everything") == "To clear all of it, use Settings > Memory > Clear."
     assert say("forget John") == "Forgot John Smith."
@@ -98,15 +98,15 @@ def test_a_disabled_book_refuses_new_entries_but_still_forgets(book):
     book.add_person("John Smith")
     book.set_enabled(False)
     with pytest.raises(MemoryBookError, match="Memory is off"):
-        apply_command(book, parse_command("remember that Ann is ann@x.com"))
+        apply_command(book, parse_command("remember that Ann is ann@example.net"))
     assert apply_command(book, parse_command("forget John Smith")) == "Forgot John Smith."
     assert not book.relevant("email John Smith")
 
 
 # ------------------------------------------------------------------ planner
 def test_a_request_gets_only_the_people_and_facts_it_names(book):
-    book.add_person("John Smith", aliases=["John"], email="john@acme.com", org="Acme")
-    book.add_person("Maria Lopez", email="maria@acme.com")
+    book.add_person("John Smith", aliases=["John"], email="john@example.com", org="Acme")
+    book.add_person("Maria Lopez", email="maria@example.com")
     book.add_fact("Bob is my brother")
     book.add_fact("the weekly report goes out on Fridays")
     book.add_fact("I always reply in English")
@@ -114,7 +114,7 @@ def test_a_request_gets_only_the_people_and_facts_it_names(book):
     assert [p.name for p in rel.people] == ["John Smith"] and not rel.ambiguous
     assert {f.text for f in rel.facts} == {"the weekly report goes out on Fridays", "I always reply in English"}
     assert [f.text for f in book.relevant("call Bob").facts][0] == "Bob is my brother"
-    assert [p.name for p in book.relevant("write to maria@acme.com").people] == ["Maria Lopez"]
+    assert [p.name for p in book.relevant("write to maria@example.com").people] == ["Maria Lopez"]
     assert book.relevant("open Safari").people == []
 
 
@@ -177,7 +177,7 @@ def test_hand_edits_keep_only_what_the_checks_allow(book):
         json.dumps(
             dict(
                 version=1,
-                people=[dict(name="Ann Lee", email="ann@x.com"), dict(name="Bad", email="not an email"), "junk"],
+                people=[dict(name="Ann Lee", email="ann@example.net"), dict(name="Bad", email="not an email"), "junk"],
                 facts=[dict(text="my password is hunter2"), dict(text="I like tea")],
             )
         ),

@@ -281,7 +281,7 @@ public final class ClientSession {
             }
             if !t.start() {
                 if config.mode == .drive {
-                    events.disconnected("Drive requires Input Monitoring")
+                    events.disconnected("Use my mouse needs Input Monitoring")
                     return
                 }
                 events.log("input tap unavailable; user takeover detection is off")

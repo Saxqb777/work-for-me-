@@ -1,9 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Transparent panel covering one screen at screen-saver level. Click-through
-/// everywhere except over a pill (stop, cancel, now): `OverlayController`
-/// turns mouse events on only while the pointer is over one. Never activates
+/// Transparent panel covering one screen at screen-saver level. Always
+/// click-through: it only draws (the ink circle, Guide's drawings). Never activates
 /// Work For Me. `sharingType = .none` keeps it out of ScreenCaptureKit unless the
 /// user lets the model see Work For Me.
 final class OverlayPanel: NSPanel {
@@ -28,69 +27,30 @@ final class OverlayPanel: NSPanel {
     override var ignoresMouseEvents: Bool {
         didSet { OwnWindows.set(windowNumber, ignoresMouseEvents: ignoresMouseEvents) }
     }
-    override var canBecomeKey: Bool { true }  // Return / Esc on the confirmation pill
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
-struct PillFrameKey: PreferenceKey {
-    static var defaultValue: CGRect = .null
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        let n = nextValue()
-        if !n.isNull { value = n }
-    }
-}
-
-/// Everything drawn on one screen: drawings, the ink circle, the companion, bubble, tab.
+/// Everything drawn on one screen: Guide's drawings and the ink circle with
+/// its step tag. Nothing else follows the pointer: the job itself prints on
+/// the receipt under the menu bar, and the OK is asked there.
 struct OverlayRootView: View {
     @ObservedObject var model: BuddyModel
     /// Quartz origin of this screen (global points, top-left).
     let origin: CGPoint
     let size: CGSize
 
-    func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
-
     var body: some View {
-        let pose = model.pose
-        let tip = local(pose.tip)
-        let center = CGPoint(x: tip.x + Theme.Buddy.tipToCenter.width, y: tip.y + Theme.Buddy.tipToCenter.height)
-        let onThisScreen = CGRect(origin: .zero, size: size).insetBy(dx: -60, dy: -60).contains(tip)
+        let time = model.pose.time
         ZStack(alignment: .topLeading) {
             Color.clear
-            if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
-            // No trail and no ripple: the ink circle is the only mark it makes.
-            if let m = model.mark { InkMark(mark: m, origin: origin, time: pose.time) }
-            if model.visible && onThisScreen {
-                BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
-                          burst: model.burstStart.map { pose.time - $0 })
-                    .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
-                    .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
-                    .allowsHitTesting(false)
-                if let b = model.bubble {
-                    let flip = center.x + 24 + 240 > size.width
-                    let w: CGFloat = 264, h: CGFloat = 140
-                    // Tail tip sits 16 pt from the body centre (bubble edge 24 pt).
-                    let x = flip ? center.x - 16 - w / 2 : center.x + 16 + w / 2
-                    SpeechBubble(bubble: b, time: pose.time, tailOnLeft: !flip)
-                        .frame(width: w, height: h, alignment: flip ? .trailing : .leading)
-                        .position(x: x, y: center.y)
-                        .allowsHitTesting(false)
-                }
-                // Pill: centred on the body centre, its centre 22 pt + half height below it.
-                PillContent(model: model, time: pose.time)
-                    .background(GeometryReader { g in
-                        Color.clear.preference(key: PillFrameKey.self, value: g.frame(in: .named("overlay")))
-                    })
-                    .frame(width: 600, height: 60)
-                    .position(x: center.x, y: center.y + Theme.Buddy.pillGap + 15)
-            }
+            if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: time) }
+            // Settings > General > "Circle what it's about to click".
+            if model.visible, let m = model.mark { InkMark(mark: m, origin: origin, time: time) }
         }
-        .coordinateSpace(name: "overlay")
         .frame(width: size.width, height: size.height)
-        .onPreferenceChange(PillFrameKey.self) { r in
-            model.pillRect = r.isNull ? nil : r.offsetBy(dx: origin.x, dy: origin.y)
-        }
-        .accessibilityHidden(model.confirm == nil)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -122,8 +82,19 @@ struct InkMark: View {
             if let l = mark.landed { c2.opacity = max(0, min(1, 1 - (time - Self.fadeStart(mark, landed: l)) / Self.fadeSeconds)) }
             c2.stroke(Self.loop(center: c, progress: k), with: .color(Theme.Palette.canopy),
                       style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+            if let label = mark.label, k >= 1 { Self.tag(&c2, label, center: c) }
         }
         .allowsHitTesting(false)
+    }
+
+    /// The step tag ("2 / 5") at the loop's lower right, like a note in the margin.
+    static func tag(_ c: inout GraphicsContext, _ label: String, center: CGPoint, rx: Double = 21, ry: Double = 15) {
+        let t = c.resolve(Text(label).font(.system(size: 10.5, weight: .bold, design: .monospaced))
+            .foregroundColor(Theme.Palette.surface))
+        let m = t.measure(in: CGSize(width: 120, height: 20))
+        let box = CGRect(x: center.x + rx * 0.45, y: center.y + ry + 3, width: m.width + 12, height: m.height + 5)
+        c.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(Theme.Palette.canopy))
+        c.draw(t, in: box.insetBy(dx: 6, dy: 2.5))
     }
 
     /// The loop around `center`, drawn up to `progress` (0 to 1).
@@ -215,24 +186,6 @@ struct InkLayer: View {
     }
 }
 
-/// Confirmation pill when a confirm is pending, else the label pill.
-struct PillContent: View {
-    @ObservedObject var model: BuddyModel
-    let time: Double
-    var body: some View {
-        Group {
-            if let c = model.confirm {
-                ConfirmPill(summary: c.summary, remaining: c.remaining(at: time), total: c.total, hovering: c.hoverStart != nil,
-                            onApprove: { model.answerConfirm(true) }, onCancel: { model.answerConfirm(false) })
-                    .onHover { model.hoverConfirm($0) }
-            } else if model.state != .idle && !model.labelText.isEmpty {
-                LabelPill(state: model.state, text: model.labelText, time: time, onStop: { model.onStop?() })
-            }
-        }
-        .animation(Theme.Motion.snappy, value: model.state)
-    }
-}
-
 /// Owns the overlay windows and steps the model at 60 Hz.
 public final class OverlayController {
     public let model: BuddyModel
@@ -305,14 +258,7 @@ public final class OverlayController {
         let pointer = Displays.pointer
         model.advance(pointer: pointer)
         drawing.step(pointer: pointer, now: model.pose.time)
-        // Clicks pass through except over a pill.
-        let pill = model.pillRect?.insetBy(dx: -2, dy: -2)
-        // The pill takes clicks once the pointer reaches it, so drive mode
-        // treats it as a window on top even while the panel lets clicks through.
-        OwnWindows.setTakingClicks(pill.map { [$0] } ?? [])
-        let overPill = pill?.contains(pointer) ?? false
-        for p in panels where p.ignoresMouseEvents == overPill {
-            p.ignoresMouseEvents = !overPill
-        }
+        // Nothing on this layer takes clicks: they always pass through.
+        for p in panels where !p.ignoresMouseEvents { p.ignoresMouseEvents = true }
     }
 }

@@ -41,14 +41,14 @@ def command(line, *elements):
 @pytest.fixture
 def memory(tmp_path):
     book = MemoryBook.in_data_dir(tmp_path)
-    book.add_person("Maria Lopez", aliases=["Maria"], email="maria@acme.com")
-    book.add_person("Omar Khan", email="omar@acme.com")
+    book.add_person("Maria Lopez", aliases=["Maria"], email="maria@example.com")
+    book.add_person("Omar Khan", email="omar@example.com")
     return book
 
 
 def mail_lesson(memory, request="send the weekly report to Maria"):
     rec = TeachRecorder(request, "FixtureApp", people=memory.read().people)
-    for line in ("press #6", 'type #4 "maria@acme.com"', 'type #5 "weekly report"', "press #3"):
+    for line in ("press #6", 'type #4 "maria@example.com"', 'type #5 "weekly report"', "press #3"):
         rec.acknowledge(command(line, *MAIL))
     return rec.lesson("done")
 
@@ -84,7 +84,7 @@ def test_a_memory_contact_becomes_a_person_and_the_name_fixes_its_own_words(memo
         dict(action="type", role="AXTextField", label="Subject", text="weekly report"),
         dict(action="press", role="AXButton", label="Send"),
     ]
-    assert "maria@acme.com" not in json.dumps(routine.payload())  # looked up again on each run
+    assert "maria@example.com" not in json.dumps(routine.payload())  # looked up again on each run
 
 
 def test_the_models_own_words_end_the_recording_there():
@@ -198,12 +198,12 @@ def test_bind_fills_values_and_looks_contacts_up_again(routines, memory):
     assert filled.request == "send the weekly report to Omar"
     assert [(b.action, b.value) for b in filled.steps] == [
         ("press", ""),
-        ("type", "omar@acme.com"),
+        ("type", "omar@example.com"),
         ("type", ""),
         ("press", ""),
     ]
     # An address said aloud is typed as said; an unknown name goes to the planner.
-    assert r.bind({"person": "zed@x.org"}, memory.read()).steps[1].value == "zed@x.org"
+    assert r.bind({"person": "zed@example.org"}, memory.read()).steps[1].value == "zed@example.org"
     assert [b.action for b in r.bind({"person": "Zed"}, memory.read()).steps] == ["press", "plan"]
     # Memory off: no contacts at all.
     assert [b.action for b in r.bind({"person": "Omar"}, None).steps] == ["press", "plan"]
@@ -213,7 +213,7 @@ def test_bind_asks_for_a_missing_value_and_which_person(routines, memory):
     r = routines.get("weekly report")
     with pytest.raises(TeachError, match="Say it like “do weekly report for Maria”"):
         r.bind({}, memory.read())
-    memory.add_person("Omar Ali", email="oali@x.org")
+    memory.add_person("Omar Ali", email="oali@example.org")
     with pytest.raises(TeachError, match="Which Omar: Omar Khan or Omar Ali"):
         r.bind({"person": "Omar"}, memory.read())
 
@@ -229,7 +229,7 @@ def test_each_step_resolves_again_on_the_live_table(routines, memory):
     filled = routines.get("weekly report").bind({"person": "Omar"}, memory.read())
     live = table(dict(COMPOSE, n=9), dict(TO, n=10), dict(SUBJECT, n=11), dict(SEND, n=12), seq=2)
     cmds = [b.resolve(live, filled.request) for b in filled.steps]
-    assert [c.raw for c in cmds] == ["press #9", 'type #10 "omar@acme.com"', 'type #11 "weekly report"', "press #12"]
+    assert [c.raw for c in cmds] == ["press #9", 'type #10 "omar@example.com"', 'type #11 "weekly report"', "press #12"]
     assert all(c.args["table"] == "table2" for c in cmds)
 
 
