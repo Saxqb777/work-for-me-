@@ -208,7 +208,13 @@ class PhoneStore(JsonStore):
             did = secrets.token_hex(4)
             while did in ids:
                 did = secrets.token_hex(4)
-            device = {"id": did, "name": clean_name(name), "token_sha256": _sha(token), "created": _iso(now), "last_seen": _iso(now)}
+            device = {
+                "id": did,
+                "name": clean_name(name),
+                "token_sha256": _sha(token),
+                "created": _iso(now),
+                "last_seen": _iso(now),
+            }
             data["devices"].append(device)
             data["last_used"] = _iso(now)
             return device

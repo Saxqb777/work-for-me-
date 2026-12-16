@@ -125,13 +125,18 @@ _PATTERNS = [
     ("weekly", re.compile(rf"(?:every|each)\s+(?P<which>day|weekday|weekend)s?\s+{_AT_TIME}", re.I)),
     ("weekly", re.compile(rf"(?P<which>daily|weekdays|weekends)\s+{_AT_TIME}", re.I)),
     ("weekly", re.compile(rf"(?:every|each)\s+(?P<days>{_DAYS_LIST})\s+{_AT_TIME}", re.I)),
-    ("weekly", re.compile(rf"(?:every|each)\s+(?P<which>day|weekday|weekend|morning)\b(?!\s+at)", re.I)),
+    ("weekly", re.compile(r"(?:every|each)\s+(?P<which>day|weekday|weekend|morning)\b(?!\s+at)", re.I)),
     ("interval", re.compile(rf"every\s+(?:{_NUM}\s+)?{_UNIT}", re.I)),
     ("interval", re.compile(r"(?P<which>hourly)", re.I)),
     ("delay", re.compile(rf"in\s+{_NUM}\s+{_UNIT}", re.I)),
     ("once", re.compile(rf"on\s+(?P<oneday>{_DAY})\s+{_AT_TIME}", re.I)),
-    ("once", re.compile(rf"(?:(?P<day>today|tonight|tomorrow)\s+)?at\s+{_TIME_ONLY}(?:\s+(?P<day2>today|tonight|tomorrow))?", re.I)),
-    ("once", re.compile(rf"(?P<day>tomorrow)\s+(?:morning)", re.I)),
+    (
+        "once",
+        re.compile(
+            rf"(?:(?P<day>today|tonight|tomorrow)\s+)?at\s+{_TIME_ONLY}(?:\s+(?P<day2>today|tonight|tomorrow))?", re.I
+        ),
+    ),
+    ("once", re.compile(r"(?P<day>tomorrow)\s+(?:morning)", re.I)),
 ]
 _JOIN = re.compile(r"^[\s,;:.-]*(?:then\s+|to\s+)?|[\s,;:.-]+$", re.I)
 
@@ -590,7 +595,12 @@ class Schedules(JsonStore):
                 late = (now - nxt).total_seconds()
                 if late > MISSED_GRACE_S:
                     n = count_between(it["spec"], nxt, now - timedelta(seconds=MISSED_GRACE_S)) or 1
-                    _history(it, now, "missed", f"{n} run{'s' if n != 1 else ''} missed while the Mac was asleep or Work For Me was closed")
+                    _history(
+                        it,
+                        now,
+                        "missed",
+                        f"{n} run{'s' if n != 1 else ''} missed while the Mac was asleep or Work For Me was closed",
+                    )
                     missed.append({**it, "count": n})
                 else:
                     due.append({**it, "why": "due"})

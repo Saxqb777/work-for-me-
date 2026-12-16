@@ -85,3 +85,23 @@ confirmation and client acknowledgment. An unresolved step passes the
 original request and progress to the configured planner. A denial, a stop
 or an uncertain acknowledgment ends the run. Guide never acts. Clients
 without this capability keep the ordinary task flow.
+
+## Memory and taught routines
+
+`memory.set` carries the app's own memory text and, from current clients,
+`enabled`: the Memory switch. With it off the brain sends nothing from its
+memory book to the planner and refuses memory commands; with it on the brain
+answers "remember that John means John Smith at Acme", "forget John" and
+"what do you remember about John" itself, without a model, and adds only the
+entries a request names to the planner prompt (never to run logs). The memory
+book and taught routines live in the brain's data folder; clients edit them
+with `workforme memory --json` and `workforme routines --json`, not over the
+wire.
+
+After a user task finishes, "save that as <name>" keeps it as a taught
+routine; "do <name> for <value>" (or the request with new words) runs it
+again. Its steps replay only in Private mode on the same target app, each
+checked on the live element table and through the safety gate with its
+confirmations; elsewhere, or when a step no longer matches, the planner does
+the rest. These replies come back as a `say` and a finished task with origin
+`model`, so a client's own memory never copies them.

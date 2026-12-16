@@ -428,8 +428,13 @@ class PhoneController:
         try:
             with self.status.locked():
                 self.status.write_raw(
-                    {"listening": self.listening is not None, "url": url, "fingerprint": fingerprint,
-                     "error": self.error, "pid": os.getpid()}  # fmt: skip
+                    {
+                        "listening": self.listening is not None,
+                        "url": url,
+                        "fingerprint": fingerprint,
+                        "error": self.error,
+                        "pid": os.getpid(),
+                    }  # fmt: skip
                 )
         except (OSError, StoreError):
             pass

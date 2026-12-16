@@ -117,6 +117,8 @@ CWD_CONFIG_UNTRUSTED = frozenset(
         "app_actions",
         "allowed_shortcuts",
         "skill_packs",
+        # The memory book (people and facts) goes into the planner prompt too.
+        "memory",
         # Sent as-is to OpenAI-compatible servers: on a paid endpoint a higher
         # effort bills more reasoning tokens, so a cloned repo may not raise it.
         "reasoning_effort",
@@ -300,6 +302,10 @@ class Config:
     # one app (its real shortcuts) in the prompt, only while that app is the
     # target or in front. False: never sent.
     skill_packs: bool = True
+    # The memory book (data_dir/memory-book.json, `workforme memory`): people
+    # and facts the user asked to remember, sent only when a request needs
+    # them and only while the app's Memory is on. False: never read or saved.
+    memory: bool = True
 
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))

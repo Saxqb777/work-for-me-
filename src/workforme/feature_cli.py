@@ -70,7 +70,9 @@ def cmd_schedules(args) -> int:
     except ConfigError as exc:
         if not as_json:
             raise
-        message = f"The brain's config file has an error, so schedules cannot be read or changed until it is fixed: {exc}"
+        message = (
+            f"The brain's config file has an error, so schedules cannot be read or changed until it is fixed: {exc}"
+        )
         _print({"ok": False, "error": message, "enabled": False, "zone": None, "item": None, "items": []})
         return 2
     store = Schedules.in_data_dir(cfg.data_dir)
@@ -160,7 +162,9 @@ def cmd_phone(args) -> int:
     except ConfigError as exc:
         if not as_json:
             raise
-        message = f"The brain's config file has an error, so the phone remote cannot be changed until it is fixed: {exc}"
+        message = (
+            f"The brain's config file has an error, so the phone remote cannot be changed until it is fixed: {exc}"
+        )
         _print({**empty, "error": message})
         return 2
     store = PhoneStore.in_data_dir(cfg.data_dir)

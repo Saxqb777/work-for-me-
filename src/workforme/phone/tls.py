@@ -68,7 +68,10 @@ def ensure(data_dir: str | Path, host: str, now: datetime | None = None) -> tupl
         .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .sign(key, hashes.SHA256())
     )
-    _write(key_path, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    _write(
+        key_path,
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()),
+    )
     _write(cert_path, cert.public_bytes(serialization.Encoding.PEM))
     return cert_path, key_path, fingerprint(cert)
 

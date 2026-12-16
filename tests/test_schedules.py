@@ -42,11 +42,31 @@ def utc(*a):
 @pytest.mark.parametrize(
     "phrase, task, spec",
     [
-        ("every weekday at 9, clear my inbox", "clear my inbox", {"type": "weekly", "time": "09:00", "days": [0, 1, 2, 3, 4]}),
-        ("clear my inbox every weekday at 9am", "clear my inbox", {"type": "weekly", "time": "09:00", "days": [0, 1, 2, 3, 4]}),
-        ("every day at 8:30am: water the plants", "water the plants", {"type": "weekly", "time": "08:30", "days": list(range(7))}),
-        ("every monday and friday at 5pm send the report", "send the report", {"type": "weekly", "time": "17:00", "days": [0, 4]}),
-        ("every weekend at 10:00, back up photos", "back up photos", {"type": "weekly", "time": "10:00", "days": [5, 6]}),
+        (
+            "every weekday at 9, clear my inbox",
+            "clear my inbox",
+            {"type": "weekly", "time": "09:00", "days": [0, 1, 2, 3, 4]},
+        ),
+        (
+            "clear my inbox every weekday at 9am",
+            "clear my inbox",
+            {"type": "weekly", "time": "09:00", "days": [0, 1, 2, 3, 4]},
+        ),
+        (
+            "every day at 8:30am: water the plants",
+            "water the plants",
+            {"type": "weekly", "time": "08:30", "days": list(range(7))},
+        ),
+        (
+            "every monday and friday at 5pm send the report",
+            "send the report",
+            {"type": "weekly", "time": "17:00", "days": [0, 4]},
+        ),
+        (
+            "every weekend at 10:00, back up photos",
+            "back up photos",
+            {"type": "weekly", "time": "10:00", "days": [5, 6]},
+        ),
         ("every morning check the news", "check the news", {"type": "weekly", "time": "09:00", "days": list(range(7))}),
         ("tomorrow at 9am call mom", "call mom", {"type": "once", "at": "2026-12-17T09:00"}),
         ("call mom tomorrow at 9am", "call mom", {"type": "once", "at": "2026-12-17T09:00"}),
@@ -400,7 +420,11 @@ def test_disabled_or_no_session_runs_nothing(store):
     async def go():
         due_soon(store)
         sc, clock = scheduler_with(store, at=NOW + timedelta(minutes=20))
-        assert (await sc.tick())[0] == {"id": sc.store.state()["items"][0]["id"], "outcome": "waiting", "reason": "Work For Me is not connected"}
+        assert (await sc.tick())[0] == {
+            "id": sc.store.state()["items"][0]["id"],
+            "outcome": "waiting",
+            "reason": "Work For Me is not connected",
+        }
         store.set_enabled(False)
         clock.advance(sched.DEFER_S)
         assert await sc.tick() == [] and not sc.waiting

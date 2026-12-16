@@ -17,7 +17,9 @@ FIELD = ("AXTextField", "Search")
 
 
 def entry(verb, raw="", t=100.0, task_id=1, app="Safari", focus=None, opened_app=None, **args):
-    return Entry(t=t, task_id=task_id, verb=verb, raw=raw or verb, args=args, app=app, focus=focus, opened_app=opened_app)
+    return Entry(
+        t=t, task_id=task_id, verb=verb, raw=raw or verb, args=args, app=app, focus=focus, opened_app=opened_app
+    )
 
 
 # ------------------------------------------------------------------ phrases
@@ -39,7 +41,9 @@ def test_undo_phrases(text, req):
     assert match(text) == req
 
 
-@pytest.mark.parametrize("text", ["undo", "undo the last 50 steps", "undo that and send it again", "type undo that", ""])
+@pytest.mark.parametrize(
+    "text", ["undo", "undo the last 50 steps", "undo that and send it again", "type undo that", ""]
+)
 def test_other_phrases_are_not_journal_undo(text):
     assert match(text) is None
 
@@ -79,7 +83,9 @@ def test_a_new_tab_is_closed_only_when_nothing_happened_since():
     assert inverse(e, app="Safari", focus=None, newest=True, now=100).lines == ["press cmd+w"]
     assert inverse(e, app="Safari", focus=None, newest=False, now=100).lines is None
     assert inverse(e, app="Mail", focus=None, newest=True, now=100).lines is None
-    assert inverse(entry("press", keys=["ctrl", "t"]), app="Safari", focus=None, newest=True, now=100).lines == ["press ctrl+w"]
+    assert inverse(entry("press", keys=["ctrl", "t"]), app="Safari", focus=None, newest=True, now=100).lines == [
+        "press ctrl+w"
+    ]
 
 
 @pytest.mark.parametrize("keys", [["return"], ["cmd", "v"], ["cmd", "w"], ["cmd", "q"], ["cmd", "z"], ["cmd", "enter"]])
@@ -143,7 +149,10 @@ def test_only_text_one_backspace_per_character_deletes_is_deleted():
     assert deletable("日本語")
     for text in ("", "é", "👍", "a‍b", "line\nbreak", "x" * (undo.MAX_TYPED + 1), "️"):
         assert not deletable(text), repr(text)
-    assert inverse(typed("hi\n"), app="Safari", focus=FIELD, newest=True, now=110, elements=search_field("hi\n")).lines is None
+    assert (
+        inverse(typed("hi\n"), app="Safari", focus=FIELD, newest=True, now=110, elements=search_field("hi\n")).lines
+        is None
+    )
     secure = entry("type", focus=("AXSecureTextField", "Password"), text="pw")
     assert inverse(secure, app="Safari", focus=secure.focus, newest=True, now=110, elements=[]).lines is None
 

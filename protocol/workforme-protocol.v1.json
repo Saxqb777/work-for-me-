@@ -247,10 +247,10 @@
     },
     "MemorySet": {
       "x-events": ["memory.set"], "x-direction": "client-to-brain",
-      "description": "The user's local memory (recent tasks, stated preferences) as planner context. The brain keeps it in the session only, adds it to the planner prompt, and leaves it out of run logs. Empty clears it.",
+      "description": "The user's local memory (recent tasks, stated preferences) as planner context. The brain keeps it in the session only, adds it to the planner prompt, and leaves it out of run logs. Empty clears it. enabled is the app's Memory switch: false turns all memory off for this session, the brain's memory book included (nothing from it reaches the planner and memory commands are refused); true keeps the memory book on even while text is empty. Without enabled (older clients) memory is on exactly while text is not empty.",
       "type": "object", "required": ["text"], "additionalProperties": false,
-      "properties": {"text": {"type": "string", "maxLength": 2000}},
-      "examples": [{"text": "Stated preferences: I use Arc"}, {"text": ""}]
+      "properties": {"text": {"type": "string", "maxLength": 2000}, "enabled": {"type": "boolean"}},
+      "examples": [{"text": "Stated preferences: I use Arc"}, {"text": ""}, {"text": "", "enabled": true}, {"text": "", "enabled": false}]
     },
     "AnswerInsert": {
       "x-events": ["answer.insert"], "x-direction": "client-to-brain",
@@ -513,7 +513,7 @@
         "title": {"type": "string"},
         "notes": {"oneOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]},
         "routine": {"$ref": "#/$defs/RoutinePlan", "description": "A candidate for the user to review and explicitly save, only on successful user tasks."},
-        "origin": {"enum": ["user", "model"], "description": "user: typed, spoken or re-activated in the app; model: added by the model, delegated by the Live model or started by an MCP client; re-activation keeps the origin. Memory keeps only user tasks."}
+        "origin": {"enum": ["user", "model"], "description": "user: typed, spoken or re-activated in the app; model: added by the model, delegated by the Live model or started by an MCP client, or a memory or routine command the brain answered itself (remember, forget, save that as); re-activation keeps the origin. Memory keeps only user tasks."}
       },
       "examples": [{"task_id": 1, "state": "active", "title": "show me a dry run", "notes": [], "origin": "user"}]
     },

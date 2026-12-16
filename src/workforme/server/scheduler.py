@@ -165,7 +165,12 @@ class Scheduler:
                 self.store.record(sid, "missed", f"not run: {reason} for {MAX_DEFER_S // 60} minutes", now)
                 return {"id": sid, "outcome": "missed", "reason": reason}
             first = sid not in self.waiting
-            self.waiting[sid] = {"item": it, "since": since, "retry": now + timedelta(seconds=DEFER_S), "reason": reason}
+            self.waiting[sid] = {
+                "item": it,
+                "since": since,
+                "retry": now + timedelta(seconds=DEFER_S),
+                "reason": reason,
+            }
             if first:
                 self.store.record(sid, "waiting", f"waiting: {reason}", now)
             return {"id": sid, "outcome": "waiting", "reason": reason}

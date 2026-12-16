@@ -277,11 +277,17 @@ def test_csrf_and_rebinding_defences(store, paired):
         async with c:
             body = json.dumps({"text": "open Mail"})
             # A form post from another page: wrong type, wrong origin.
-            r = await c.post("/api/task", content="text=open", headers={**auth(paired), "Content-Type": "application/x-www-form-urlencoded"})
+            r = await c.post(
+                "/api/task",
+                content="text=open",
+                headers={**auth(paired), "Content-Type": "application/x-www-form-urlencoded"},
+            )
             assert r.status_code == 415
             r = await c.post("/api/task", content=body, headers=post_headers(paired, origin="https://evil.example"))
             assert r.status_code == 403
-            r = await c.post("/api/task", content=body, headers={**post_headers(paired), "Sec-Fetch-Site": "cross-site"})
+            r = await c.post(
+                "/api/task", content=body, headers={**post_headers(paired), "Sec-Fetch-Site": "cross-site"}
+            )
             assert r.status_code == 403
             r = await c.get("/api/state", headers={**auth(paired), "Host": "evil.example:8766"})
             assert r.status_code == 421
