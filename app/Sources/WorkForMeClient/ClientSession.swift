@@ -244,7 +244,9 @@ public final class ClientSession {
 
     /// What this client tells the brain it can do.
     var capabilities: [String] {
-        var c = WorkForMe.capabilities
+        // App actions (AppActions.swift): the brain sends them only on macOS,
+        // never in Guide or Private mode.
+        var c = WorkForMe.capabilities + ["actions"]
         if overlay != nil {
             c.append("draw")
             if config.drawingsVisible && config.captureMode == .screen && !config.isPrivate { c.append("draw.visible") }

@@ -263,6 +263,7 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
         if case .open(let name) = cmd { return open(name) }
+        if case .action(let a) = cmd { return runAction(a) }  // AppActions.swift
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -727,6 +728,12 @@ public final class Executor {
         }
         if done.wait(timeout: .now() + 5) == .timedOut { return "open_timeout" }
         return failed ? "open_failed" : nil
+    }
+
+    /// Runs one app action's plan (AppActions.perform): an error string or
+    /// nil. The Bool: bring the app forward (Drive). Replaceable in tests.
+    public var performAction: (AppActionPlan, Bool) -> String? = { plan, activate in
+        AppActions.perform(plan, activate: activate)
     }
 
     /// Set by the session. Missing capture identity must never select a default browser.
