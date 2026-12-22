@@ -18,10 +18,12 @@ public struct SessionConfig {
     public var captureMode: CaptureMode = .defaultMode
     /// Ask before sending, deleting, paying or entering credentials. Off: never ask.
     public var confirmations = true
-    /// How long the confirmation pill waits before answering no. The brain's
-    /// countdown is a backstop (it keeps the request open longer); Settings
-    /// picks this shorter one. 10 matches the old hard cap.
-    public var confirmCountdown: Double = 10
+    /// How long a question waits before the answer is no: this (Settings >
+    /// Safety) or the brain's own countdown, whichever is shorter.
+    public var confirmCountdown: Double = 60
+    /// US dollars of Claude use a day before the next step asks first
+    /// (Settings > Models); 0 is no cap, nil leaves the brain's own.
+    public var dailyCapUSD: Double?
     public var capture = CaptureOptions()
     /// Private mode with a target app: frames, element tables, AX answers and
     /// the reported frontmost app stay limited to that app.
@@ -89,6 +91,7 @@ public struct SessionEvents {
     public var label: (LabelUpdated) -> Void = { _ in }
     public var task: (TaskUpdated) -> Void = { _ in }
     public var clock: (ClockReport) -> Void = { _ in }
+    public var spend: (SpendUpdated) -> Void = { _ in }
     public var say: (String) -> Void = { _ in }
     public var error: (ErrorEvent) -> Void = { _ in }
     public var commandDone: (WireCommand, ExecOutcome) -> Void = { _, _ in }
@@ -324,7 +327,8 @@ public final class ClientSession {
     func opened() {
         let displays = Displays.all().map(Displays.info)
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+                                   capture: config.captureMode, confirmations: config.confirmations, dailyCapUSD: config.dailyCapUSD,
+                                   capabilities: capabilities)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)
@@ -865,6 +869,8 @@ public final class ClientSession {
             }
         case EventType.clockReport:
             if let c = try? env.payload(ClockReport.self) { events.clock(c) }
+        case EventType.spendUpdated:
+            if let s = try? env.payload(SpendUpdated.self) { events.spend(s) }
         case EventType.error:
             if let e = try? env.payload(ErrorEvent.self) {
                 if e.code == "insert" || e.code == "bad_event" { insertPending = false }  // that Insert will not come down
@@ -896,8 +902,8 @@ public final class ClientSession {
         return CGPoint(x: g.x, y: g.y)
     }
 
-    /// The pill waits the shorter of the brain's countdown and Settings.
-    /// A missing or nonsense value falls back to the 10 s cap.
+    /// A question waits the shorter of the brain's countdown and Settings.
+    /// A missing or nonsense value falls back to 10 s.
     static func confirmWait(requested: Double, limit: Double) -> Double {
         let cap = limit.isFinite && limit > 0 ? limit : 10
         let asked = requested.isFinite && requested > 0 ? requested : cap

@@ -17,6 +17,7 @@ struct ReceiptView: View {
 
     @ObservedObject var state: AppState
     var openJobs: (JobsTab) -> Void = { _ in }
+    var openSettings: (SettingsView.Pane) -> Void = { _ in }
     var newJob: () -> Void = {}
     /// The tallest the receipt may be on its screen (`CommandBox.maxHeight`);
     /// nil for `--shot` renders.
@@ -71,7 +72,7 @@ struct ReceiptView: View {
     private var slot: some View {
         RoundedRectangle(cornerRadius: 3, style: .continuous)
             .fill(P.stratos)
-            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(P.hairlineStrong, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(P.hairline, lineWidth: 0.5))
             .frame(height: 7)
             .accessibilityHidden(true)
     }
@@ -134,6 +135,10 @@ struct ReceiptView: View {
                 }
                 Text(t.title).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(P.ink)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if let line = Spend.line(model: t.model, usd: t.cost) {
+                    Text(line).font(T.ticket).foregroundStyle(P.ink2)
+                        .help("Which model is on this job, and about what it has cost so far")
+                }
                 if state.status == .connected { sending }
             }
         }
@@ -224,8 +229,8 @@ struct ReceiptView: View {
 
     /// What streams, and to whom, while connected.
     private var sending: some View {
-        HStack(spacing: 6) {
-            Circle().fill(P.canopy).frame(width: 5, height: 5)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Circle().fill(P.canopy).frame(width: 5, height: 5).offset(y: -2)
             Text(state.sendingText).font(T.caption).foregroundStyle(P.ink3).lineLimit(2)
             Spacer(minLength: 0)
         }
@@ -250,7 +255,7 @@ struct ReceiptView: View {
                 if dismissable {
                     Button("OK") { state.talkMovedNote = nil }.buttonStyle(LinkButton())
                 } else {
-                    Button("Change") { openJobs(.settings) }.buttonStyle(LinkButton())
+                    Button("Change") { openSettings(.shortcuts) }.buttonStyle(LinkButton())
                 }
             }
         }
@@ -304,9 +309,9 @@ struct ReceiptView: View {
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                Button(offer.title) { if !state.acceptModelOffer() { openJobs(.settings) } }.buttonStyle(PrimaryButton())
+                Button(offer.title) { if !state.acceptModelOffer() { openSettings(.models) } }.buttonStyle(PrimaryButton())
                 if offer.provider != nil {
-                    Button("Other models") { openJobs(.settings) }.buttonStyle(LinkButton())
+                    Button("Other models") { openSettings(.models) }.buttonStyle(LinkButton())
                 }
             }
         }
@@ -429,8 +434,12 @@ struct ReceiptView: View {
             ForEach(state.recent) { t in
                 HStack(spacing: 8) {
                     StepGlyph(status: t.landed ? .done : .failed)
-                    Text(t.title).font(T.ticket).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
+                    Text(t.title).font(T.ticket).foregroundStyle(P.ink).lineLimit(1).truncationMode(.tail)
                     Spacer()
+                    if let usd = t.cost {
+                        Text(Spend.money(usd)).font(T.caption.monospacedDigit()).foregroundStyle(P.ink3).fixedSize()
+                            .help("About what this job cost")
+                    }
                     Text(Self.ago(t.started)).font(T.caption).foregroundStyle(P.ink3)
                 }
                 .frame(height: 24)
@@ -506,7 +515,7 @@ struct ReceiptStepRow: View {
                 Text("your OK").font(T.caption).foregroundStyle(P.onCopy2)
             case .active:
                 Text(String(repeating: ".", count: 1 + Int(time * 3) % 3)).font(T.ticketStrong).foregroundStyle(P.onCopy2)
-                    .frame(width: 18, alignment: .leading)
+                    .lineLimit(1).fixedSize().frame(width: 26, alignment: .leading)
             default:
                 if step.totalMs > 0 {
                     Text(String(format: "%.1fs", step.totalMs / 1000)).font(T.ticket.monospacedDigit()).foregroundStyle(P.ink3)
@@ -616,6 +625,7 @@ final class ReceiptController {
     let state: AppState
     weak var statusItem: NSStatusItem?
     var openJobs: (JobsTab) -> Void = { _ in }
+    var openSettings: (SettingsView.Pane) -> Void = { _ in }
     var newJob: () -> Void = {}
     private var panel: ReceiptPanel?
     private var host: NSHostingView<ReceiptView>?
@@ -706,6 +716,7 @@ final class ReceiptController {
     private func makePanel() -> ReceiptPanel {
         let p = ReceiptPanel()
         let view = ReceiptView(state: state, openJobs: { [weak self] tab in self?.hide(); self?.openJobs(tab) },
+                               openSettings: { [weak self] pane in self?.hide(); self?.openSettings(pane) },
                                newJob: { [weak self] in self?.newJob() },
                                maximumHeight: maxHeight(on: screen()),
                                onSize: { [weak self] s in self?.resize(to: s) })

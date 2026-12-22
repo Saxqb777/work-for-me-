@@ -122,29 +122,22 @@ final class MemoryModel: ObservableObject {
 
     private func run(_ arguments: [String], done: @escaping (Bool) -> Void = { _ in }) {
         guard !working else { return }
-        guard let cmd = try? BrainLaunch.pythonCommand(
-            arguments, install: BrainProcess.readInstall(), bundlePath: appPath,
-            uvCandidates: BrainProcess.uvCandidates, exists: { FileManager.default.fileExists(atPath: $0) })
-        else {
+        working = true
+        let started = BrainCLI.run(arguments, as: MemoryBookCommand.Answer.self, appPath: appPath, queue: work) { [weak self] got in
+            guard let self else { return }
+            self.working = false
+            if let got {
+                self.answer = got
+                self.error = got.ok ? nil : got.error
+            } else {
+                self.error = BrainCLI.noAnswer
+            }
+            done(got?.ok == true)
+        }
+        if !started {
+            working = false
             error = BrainLaunch.notInstalledMessage
             done(false)
-            return
-        }
-        working = true
-        let runner = UpdateCheck.Runner(command: cmd)
-        work.async { [weak self] in
-            let got = runner.run(arguments, timeout: 30).flatMap(MemoryBookCommand.parse)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.working = false
-                if let got {
-                    self.answer = got
-                    self.error = got.ok ? nil : got.error
-                } else {
-                    self.error = "The brain did not answer. Try again in a moment."
-                }
-                done(got?.ok == true)
-            }
         }
     }
 }

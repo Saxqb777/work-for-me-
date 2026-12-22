@@ -51,8 +51,10 @@ struct Keycap: View {
     var lit = false
     var body: some View {
         Text(text)
-            .font(T.mono)
+            .font(.system(size: 11.5, weight: .medium))  // not monospaced: its ⇧⌘ run into each other
+            .tracking(0.4)
             .foregroundStyle(P.ink2)
+            .lineLimit(1).fixedSize()
             .padding(.horizontal, 6)
             .frame(height: 20)
             .background(RoundedRectangle(cornerRadius: 5).fill(P.surface))
@@ -210,6 +212,69 @@ struct CanopySwitch: ToggleStyle {
             Toggle(isOn: configuration.$isOn) { configuration.label }
                 .toggleStyle(.switch)
         }
+    }
+}
+
+/// The left column of a page: rows on sunken paper, a hairline to the page.
+/// Drawn here instead of a system sidebar, which greys out in the background
+/// and puts its own bar over the tabs.
+struct SideColumn<Content: View>: View {
+    let width: CGFloat
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) { content() }
+                .frame(width: width)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(P.surfaceSunken)
+            Rectangle().fill(P.hairline).frame(width: 0.5).frame(maxHeight: .infinity)
+        }
+    }
+}
+
+/// One row of a side column: the picked one is on paper with an ink edge.
+struct SideRow: ButtonStyle {
+    let on: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(on ? P.surface : configuration.isPressed ? P.ink.opacity(0.06) : Color.clear)
+                    .overlay {
+                        if on { RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(P.hairlineStrong, lineWidth: 0.5) }
+                    }
+            }
+            .overlay(alignment: .leading) {
+                if on { Capsule().fill(P.canopy).frame(width: 2.5).padding(.vertical, 7) }
+            }
+            .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// Lines a heading up with the cards of the grouped form under it: they
+    /// sit 20 points in, and in a wide window they stay 702 wide, centred.
+    func overForm() -> some View {
+        frame(maxWidth: 702, alignment: .leading).padding(.horizontal, 20).frame(maxWidth: .infinity)
+    }
+}
+
+/// A text field in a card. A grouped form keeps room for a label and sets
+/// the text on the right; this one starts at the left like any other field.
+struct CardField: View {
+    let prompt: String
+    @Binding var text: String
+    var width: CGFloat?
+    var submit: () -> Void = {}
+    var body: some View {
+        TextField(prompt, text: $text, prompt: Text(verbatim: prompt))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.leading)
+            .frame(width: width)
+            .onSubmit(submit)
     }
 }
 

@@ -40,6 +40,7 @@ public enum EventType {
     public static let say = "say"
     public static let taskUpdated = "task.updated"
     public static let clockReport = "clock.report"
+    public static let spendUpdated = "spend.updated"
     public static let error = "error"
 }
 
@@ -115,13 +116,15 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     public var capture: String?
     /// false: the user turned confirmations off; the brain never asks.
     public var confirmations: Bool?
+    /// US dollars of Claude use a day before the next step asks first; 0 is no cap.
+    public var daily_cap_usd: Double?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames),
     /// "actions" (app actions: `action mail.compose ...`, AppActions.swift).
     public var capabilities: [String]?
 
     public init(client: String = WorkForMe.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
-                capture: CaptureMode = .defaultMode, confirmations: Bool = true,
+                capture: CaptureMode = .defaultMode, confirmations: Bool = true, dailyCapUSD: Double? = nil,
                 capabilities: [String]? = WorkForMe.capabilities) {
         self.client = client
         self.displays = displays
@@ -131,6 +134,7 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.target_app = targetApp
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
+        self.daily_cap_usd = dailyCapUSD
         self.capabilities = capabilities
     }
 }
@@ -682,6 +686,25 @@ public struct ClockReport: Codable, Equatable, Sendable {
     public var disp: Double?
     public var app: Double?
     public var fb: Double?
+}
+
+/// What Claude calls cost, in US dollars: an estimate from the public price
+/// list and each reply's token counts. Sent when the session opens (no task)
+/// and after every Claude call.
+public struct SpendUpdated: Codable, Equatable, Sendable {
+    public var task_id: Int?
+    /// The model working now, in plain words ("Claude Sonnet").
+    public var model: String?
+    public var job_usd: Double?
+    public var today_usd: Double
+    public var cap_usd: Double
+    public init(taskID: Int? = nil, model: String? = nil, job: Double? = nil, today: Double, cap: Double) {
+        self.task_id = taskID
+        self.model = model
+        self.job_usd = job
+        self.today_usd = today
+        self.cap_usd = cap
+    }
 }
 
 public struct ErrorEvent: Codable, Equatable, Sendable {

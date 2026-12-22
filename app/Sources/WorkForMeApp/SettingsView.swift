@@ -2,26 +2,26 @@ import WorkForMeClient
 import WorkForMeCore
 import SwiftUI
 
-/// Settings: 700 x 520, sidebar + grouped forms.
+/// Settings: the pages on the left, a grouped form on the right.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General", voice = "Voice", models = "Models", safety = "Safety", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
         var id: String { rawValue }
-        var icon: (String, Color) {
+        var icon: String {
             switch self {
-            case .general: return ("gearshape.fill", .gray)
-            case .voice: return ("mic.fill", P.canopy)
-            case .models: return ("cpu", P.sky)
-            case .safety: return ("shield.fill", P.hold)
-            case .shortcuts: return ("command", .gray)
-            case .privacy: return ("lock.fill", P.landed)
-            case .about: return ("info", .gray)
+            case .general: return "gearshape.fill"
+            case .voice: return "mic.fill"
+            case .models: return "cpu"
+            case .safety: return "shield.fill"
+            case .shortcuts: return "command"
+            case .privacy: return "lock.fill"
+            case .about: return "info"
             }
         }
     }
 
     @ObservedObject var state: AppState
-    @ViewState var pane: Pane? = .general
+    @ObservedObject var selection = JobsSelection()
     @StateObject var mic = MicrophonePermission()
     @StateObject var appNotes = AppNotesModel()
     @ViewState var noteApp = ""
@@ -30,53 +30,67 @@ struct SettingsView: View {
     @ViewState var removeNotesApp: String?
 
     var body: some View {
-        NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { p in
-                Label {
-                    Text(p.rawValue).font(T.body)
-                } icon: {
-                    Image(systemName: p.icon.0).font(.system(size: 11, weight: .medium)).foregroundStyle(P.ink2)
-                        .frame(width: 20, height: 20)
+        HStack(spacing: 0) {
+            SideColumn(width: 176) {
+                VStack(spacing: 2) {
+                    ForEach(Pane.allCases) { p in
+                        let on = selection.settings == p
+                        Button { selection.settings = p } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: p.icon).font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(on ? P.canopy : P.ink2).frame(width: 20)
+                                Text(p.rawValue).font(on ? T.headline : T.body).foregroundStyle(P.ink)
+                            }
+                            .frame(height: 30)
+                        }
+                        .buttonStyle(SideRow(on: on))
+                        .accessibilityLabel(p.rawValue)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
                 }
-                .tag(p)
+                .padding(.horizontal, 10).padding(.top, 14)
             }
-            .navigationSplitViewColumnWidth(170)
-        } detail: {
-            Group {
-                switch pane ?? .general {
-                case .general: general
-                case .models: models
-                case .safety: safety
-                case .privacy: privacy
-                case .shortcuts: shortcuts
-                case .voice: voice
-                case .about: about
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(selection.settings.rawValue).font(T.title).foregroundStyle(P.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 18).padding(.bottom, 4)
+                    .overForm()
+                page
+                    .formStyle(.grouped)
+                    .toggleStyle(CanopySwitch())
+                    .scrollContentBackground(.hidden)
             }
-            .formStyle(.grouped)
-            .toggleStyle(CanopySwitch())
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(P.surface)
         }
         .tint(P.canopy)
         .frame(minWidth: 700, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch selection.settings {
+        case .general: general
+        case .models: models
+        case .safety: safety
+        case .privacy: privacy
+        case .shortcuts: shortcuts
+        case .voice: voice
+        case .about: about
+        }
     }
 
     var general: some View {
         Form {
             Section(header: FormHeader("Behaviour")) {
                 LabeledContent("Mode for new jobs") {
-                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 320)
+                    ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 384)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text("Speed").accessibilityHidden(true)
                         Spacer()
                         Text("Careful").font(T.caption).foregroundStyle(P.ink3)
-                        Slider(value: $state.speed, in: 0...1, step: 0.5).frame(width: 150)
+                        Slider(value: $state.speed, in: 0...1, step: 0.5).labelsHidden().frame(width: 150)
                             .accessibilityLabel("Speed")
                         Text("Fast").font(T.caption).foregroundStyle(P.ink3)
                     }
@@ -113,8 +127,6 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
             startupSection
-            safetySection
-            brainSection
             Section(header: FormHeader("Setup")) {
                 LabeledContent("Onboarding") {
                     Button("Run onboarding again") { state.runOnboarding() }
@@ -132,10 +144,10 @@ struct SettingsView: View {
                     Text("Everything else runs without asking. Off: Work For Me never asks.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            Stepper(value: $state.countdown, in: 1...10) {
+            Stepper(value: $state.countdown, in: 5...60, step: 5) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
-                    Text("How long a confirmation waits. If you don't choose Do it in time, Work For Me does not do it.").font(T.callout).foregroundStyle(P.ink2)
+                    HStack { Text("Wait for my OK"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
+                    Text("How long a question stays open. No answer means no, and pointing at it stops the clock.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Toggle(isOn: $state.driveConsent) {
@@ -155,12 +167,65 @@ struct SettingsView: View {
         }
     }
 
+    var modelSection: some View {
+        Section(header: FormHeader("Model")) {
+            Picker("Company", selection: Binding(get: { state.provider }, set: { name in
+                state.provider = name
+                state.model = BrainLaunch.provider(named: name).defaultModel
+                if let account = BrainLaunch.provider(named: name).keyAccount { keyAccount = account }
+                state.brainSettingsChanged()
+            })) {
+                ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
+            }
+            if state.provider == "Anthropic" {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker("Model", selection: Binding(get: { state.model }, set: { m in
+                        state.model = m
+                        state.brainSettingsChanged()
+                    })) {
+                        ForEach(ClaudeModels.choices(including: state.model), id: \.id) { Text($0.title).tag($0.id) }
+                    }
+                    Text(ClaudeModels.note(for: state.model)).font(T.callout).foregroundStyle(P.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                LabeledContent("Model") {
+                    CardField(prompt: BrainLaunch.provider(named: state.provider).defaultModel, text: $state.model, width: 220) {
+                        state.brainSettingsChanged()
+                    }
+                    .font(T.mono)
+                }
+            }
+            ChatGPTPlanRow(state: state)
+        }
+    }
+
+    /// What Claude costs, and where it stops to ask. Only Claude's prices are known here.
+    var spendingSection: some View {
+        Section(header: FormHeader("Spending")) {
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("Ask me at", selection: $state.dailyCap) {
+                    ForEach(Spend.caps.contains(state.dailyCap) ? Spend.caps : [state.dailyCap] + Spend.caps, id: \.self) {
+                        Text(Spend.capTitle($0)).tag($0)
+                    }
+                }
+                Text("Past this, a job stops before its next step and asks if it should go on. A job that is running keeps the cap it started with.")
+                    .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            LabeledContent("Today") {
+                Text(state.todaysSpend.map(Spend.about) ?? "Shown once the brain is connected").foregroundStyle(P.ink2)
+            }
+            Text("An estimate from Claude's public prices, counted on this Mac. For a hard limit, also set a monthly spend limit in the Claude Console.")
+                .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     var brainSection: some View {
         Section(header: FormHeader("Brain")) {
-            LabeledContent("Brain") {
+            LabeledContent("Address") {
                 HStack(spacing: 8) {
                     statusDot
-                    TextField("", text: $state.brainURL).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 230)
+                    CardField(prompt: "", text: $state.brainURL, width: 250).font(T.mono)
                     if case .unreachable = state.status { Button("Retry") { state.connect() } }
                 }
             }
@@ -170,24 +235,10 @@ struct SettingsView: View {
             Toggle(isOn: $state.autoStartBrain) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start the brain automatically")
-                    Text("When nothing answers at a local brain URL, Work For Me starts one with your model and keys.")
+                    Text("When nothing answers at a local address, Work For Me starts one with your model and keys.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            LabeledContent("Provider and model") {
-                HStack {
-                    Picker("", selection: Binding(get: { state.provider }, set: { name in
-                        state.provider = name
-                        state.model = BrainLaunch.provider(named: name).defaultModel
-                        state.brainSettingsChanged()
-                    })) {
-                        ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
-                    }.labelsHidden().frame(width: 110)
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
-                        .onSubmit { state.brainSettingsChanged() }
-                }
-            }
-            ChatGPTPlanRow(state: state)
         }
     }
 
@@ -207,14 +258,17 @@ struct SettingsView: View {
     }
 
     @ViewState var keyDraft = KeychainDraft()
-    @ViewState var keyAccount = "OPENAI_API_KEY"
+    @ViewState var keyAccount = "ANTHROPIC_API_KEY"
 
     var models: some View {
         Form {
-            brainSection
+            modelSection
+            if state.provider == "Anthropic" { spendingSection }
             Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
-                    ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
+                    ForEach(BrainLaunch.providers.filter { $0.keyAccount != nil }, id: \.name) {
+                        Text($0.name).tag($0.keyAccount ?? "")
+                    }
                 }
                 .onChange(of: keyAccount) { _, _ in
                     keyDraft = KeychainDraft()
@@ -225,7 +279,8 @@ struct SettingsView: View {
                     }
                 } else {
                     HStack {
-                        SecureField("Paste the key", text: $keyDraft.value)
+                        SecureField("Paste the key", text: $keyDraft.value, prompt: Text("Paste the key"))
+                            .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
                         Button("Save") {
                             if keyDraft.save(using: { KeychainStore.save($0, account: keyAccount) }) {
                                 state.keySaved(account: keyAccount)
@@ -237,6 +292,10 @@ struct SettingsView: View {
                 Text("Keys stay in your login Keychain. Work For Me hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+            brainSection
+        }
+        .onAppear {
+            if let account = BrainLaunch.provider(named: state.provider).keyAccount { keyAccount = account }
         }
     }
 
@@ -407,7 +466,7 @@ struct SettingsView: View {
                     Text("Rate").accessibilityHidden(true)
                     Spacer()
                     Text("Slow").font(T.caption).foregroundStyle(P.ink3)
-                    Slider(value: $state.voiceRate, in: 0...1).frame(width: 150)
+                    Slider(value: $state.voiceRate, in: 0...1).labelsHidden().frame(width: 150)
                         .accessibilityLabel("Speech rate")
                     Text("Fast").font(T.caption).foregroundStyle(P.ink3)
                 }

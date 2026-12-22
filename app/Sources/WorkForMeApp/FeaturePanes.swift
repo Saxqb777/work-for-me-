@@ -69,9 +69,7 @@ struct ScheduledPane: View {
             }
             Section(header: FormHeader("New")) {
                 HStack(spacing: 8) {
-                    TextField("", text: $phrase, prompt: Text("every weekday at 9, clear my inbox"))
-                        .font(T.ticket).textFieldStyle(.roundedBorder)
-                        .onSubmit(add)
+                    CardField(prompt: "every weekday at 9, clear my inbox", text: $phrase, submit: add).font(T.ticket)
                     Button("Add", action: add).buttonStyle(PrimaryButton())
                         .disabled(phrase.trimmingCharacters(in: .whitespaces).isEmpty || model.working)
                 }
@@ -145,7 +143,7 @@ struct PeoplePane: View {
                 Toggle(isOn: Binding(get: { model.answer.enabled }, set: { model.setEnabled($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Use what it knows about people")
-                        Text("Kept on this Mac only. When a job names someone, just that person's details go to the model with the job. You can also say \u{201C}remember that Sam is sam@example.com\u{201D}.")
+                        Text(verbatim: "Kept on this Mac only. When a job names someone, just that person's details go to the model with the job. You can also say \u{201C}remember that Sam is sam@example.com\u{201D}.")
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
@@ -171,10 +169,10 @@ struct PeoplePane: View {
                     .padding(.vertical, 2)
                 }
                 HStack(spacing: 6) {
-                    TextField("", text: $name, prompt: Text("Name")).textFieldStyle(.roundedBorder).frame(width: 130)
-                    TextField("", text: $email, prompt: Text("Email")).textFieldStyle(.roundedBorder)
-                    TextField("", text: $handle, prompt: Text("@handle")).textFieldStyle(.roundedBorder).frame(width: 110)
-                    TextField("", text: $org, prompt: Text("Company")).textFieldStyle(.roundedBorder).frame(width: 110)
+                    CardField(prompt: "Name", text: $name, width: 140, submit: addPerson)
+                    CardField(prompt: "Email", text: $email, submit: addPerson)
+                    CardField(prompt: "@handle", text: $handle, width: 110, submit: addPerson)
+                    CardField(prompt: "Company", text: $org, width: 120, submit: addPerson)
                     Button("Add", action: addPerson).buttonStyle(PrimaryButton())
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || model.working)
                 }
@@ -189,8 +187,7 @@ struct PeoplePane: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    TextField("", text: $fact, prompt: Text("I prefer meetings after 10")).textFieldStyle(.roundedBorder)
-                        .onSubmit(addFact)
+                    CardField(prompt: "I prefer meetings after 10", text: $fact, submit: addFact)
                     Button("Add", action: addFact).buttonStyle(PrimaryButton())
                         .disabled(fact.trimmingCharacters(in: .whitespaces).isEmpty || model.working)
                 }

@@ -90,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         receipt.statusItem = item
         receipt.openJobs = { [weak self] tab in self?.openJobs(tab) }
+        receipt.openSettings = { [weak self] pane in
+            self?.jobsTab.settings = pane
+            self?.openJobs(.settings)
+        }
         receipt.newJob = { [weak self] in
             guard let self else { return }
             if self.state.current == nil { self.receipt.hide() }

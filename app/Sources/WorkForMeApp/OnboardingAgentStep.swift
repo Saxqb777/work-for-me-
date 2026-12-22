@@ -251,11 +251,24 @@ extension OnboardingView {
         }
     }
 
-    var modelRow: some View {
+    @ViewBuilder var modelRow: some View {
         HStack(spacing: 10) {
             Text("Model").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
             Group {
-                if isStatic {
+                if state.provider == "Anthropic" {
+                    if isStatic {
+                        OBFieldLook(text: ClaudeModels.choices(including: state.model).first { $0.id == state.model }?.title ?? state.model)
+                            .frame(width: 220)
+                    } else {
+                        Picker("Model", selection: Binding(get: { state.model }, set: { m in
+                            state.model = m
+                            state.applyBrainSettings()
+                        })) {
+                            ForEach(ClaudeModels.choices(including: state.model), id: \.id) { Text($0.title).tag($0.id) }
+                        }
+                        .labelsHidden().frame(width: 220)
+                    }
+                } else if isStatic {
                     OBFieldLook(text: state.model, mono: true).frame(width: 220)
                 } else {
                     TextField("Model", text: $state.model).font(.system(.body, design: .monospaced))
@@ -264,6 +277,11 @@ extension OnboardingView {
                 }
             }
             .obControl("Model name", hint: "The model id for \(chosen.name). The default is fine.")
+        }
+        if state.provider == "Anthropic" {
+            Text(ClaudeModels.note(for: state.model)
+                 + (state.dailyCap > 0 ? " It asks before it spends more than \(Spend.capTitle(state.dailyCap)); change that in Settings." : ""))
+                .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
         }
     }
 

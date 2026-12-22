@@ -59,7 +59,7 @@ enum OverlayDemo {
         let mainH = CGDisplayBounds(CGMainDisplayID()).height
         let top = mainH - stageRect.maxY
         func q(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: stageRect.minX + x, y: top + y) }
-        let field = q(130, 152), button = q(316, 152), rest = q(380, 250)
+        let field = q(186, 148), button = q(337, 148), rest = q(380, 250)
         m.fly(to: rest)
         m.clearMark()  // placing the companion is not an action
 

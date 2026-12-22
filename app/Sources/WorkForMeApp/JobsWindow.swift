@@ -28,9 +28,11 @@ enum JobsTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which tab the window shows; the receipt and the menu open it on a tab.
+/// What the window shows; the receipt and the menu open it on a tab, and on
+/// a page of Settings.
 final class JobsSelection: ObservableObject {
     @Published var tab: JobsTab = .jobs
+    @Published var settings: SettingsView.Pane = .general
 }
 
 /// One window for everything that is not the job in hand: past jobs, the
@@ -99,7 +101,7 @@ struct JobsView: View {
     @ViewBuilder private var page: some View {
         switch selection.tab {
         case .jobs: HistoryView(state: state)
-        case .settings: SettingsView(state: state)
+        case .settings: SettingsView(state: state, selection: selection)
         case .scheduled: FeaturePage(tab: .scheduled) { ScheduledPane(model: schedules) }
         case .people: FeaturePage(tab: .people) { PeoplePane(model: memory) }
         case .routines: FeaturePage(tab: .routines) { RoutinesPane(model: routines) }
@@ -136,7 +138,8 @@ struct FeaturePage<Content: View>: View {
                 Text(tab.rawValue).font(T.title).foregroundStyle(P.ink)
                 Text(tab.blurb).font(T.callout).foregroundStyle(P.ink2)
             }
-            .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 4)
+            .padding(.top, 18).padding(.bottom, 4)
+            .overForm()
             content()
                 .formStyle(.grouped)
                 .toggleStyle(CanopySwitch())

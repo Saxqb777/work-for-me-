@@ -10,6 +10,7 @@ import os
 import sys
 import time
 from contextlib import aclosing
+from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
@@ -18,11 +19,13 @@ from .config import Config, ConfigError, load_config, split_spec
 
 DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
-    "anthropic": "anthropic:claude-haiku-5-5",
+    "anthropic": "anthropic:auto",
     "gemini": "gemini:gemini-3.1-flash-lite",
     "openrouter": "openrouter:google/gemini-3.1-flash-lite",
     "deepseek": "deepseek:deepseek-flash",
 }
+# The checker for a setup whose only key is Claude's (decide/claude.py).
+CLAUDE_DECIDER = "anthropic:claude-haiku-5-5"
 
 
 # --------------------------------------------------------------------- helpers
@@ -483,10 +486,16 @@ def doctor_notes(cfg: Config) -> list[str]:
     """Things that work but could be better. Not problems."""
     notes = []
     if not _vendor_has_key(cfg, cfg.decider):
-        notes.append(
-            f"The safety checker {cfg.decider} has no key, so Work For Me uses the offline 'local' checker. "
-            "That works; set OPENAI_API_KEY for a smarter one."
-        )
+        if keyless_decider(cfg) == CLAUDE_DECIDER:
+            notes.append(
+                f"The safety checker {cfg.decider} has no key, so Work For Me uses its offline rules for risky "
+                "actions and Claude Haiku to check that a job is done. Nothing to set up."
+            )
+        else:
+            notes.append(
+                f"The safety checker {cfg.decider} has no key, so Work For Me uses the offline 'local' checker. "
+                "That works; set OPENAI_API_KEY for a smarter one."
+            )
     return notes
 
 
@@ -747,8 +756,9 @@ async def _run_async(args, cfg: Config) -> int:
     provider = get_provider(cfg.provider, cfg)
     decider_spec = cfg.decider
     if not _vendor_has_key(cfg, decider_spec):
-        out(f"decider {decider_spec}: key missing, using offline 'local' decider")
-        decider_spec = "local"
+        fallback = keyless_decider(cfg)
+        out(f"decider {decider_spec}: key missing, using {fallback}")
+        decider_spec = fallback
     decider = get_decider(decider_spec, cfg)
     out(f"provider={provider.name} decider={getattr(decider, 'name', decider_spec)}")
     tele.event(
@@ -841,6 +851,10 @@ async def _run_async(args, cfg: Config) -> int:
         ),
     )
 
+    cfg_turns, cfg_seconds = cfg.limits_for("drive" if live else "dry-run", args.text or "")
+    brain.cfg = replace(brain.cfg, max_turns=cfg_turns, max_seconds=cfg_seconds)
+    spent = _meter_run(brain, cfg, out)
+
     monitor = None
     if not args.no_tap:
         from .act.interrupt import UserInputMonitor
@@ -932,6 +946,8 @@ async def _run_async(args, cfg: Config) -> int:
             + (f": {result.summary}" if result.summary else "")
             + (f" [{result.error}]" if result.error else "")
         )
+    if (cost := spent()) is not None:
+        out(cost)
     print(
         "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
         "disp=dispatch app=app response fb=feedback"
@@ -947,6 +963,39 @@ async def _run_async(args, cfg: Config) -> int:
     tasks.close()
     ok = {"done", "asked", "max_turns"} | ({"unverified"} if not live else set())  # dry-run cannot verify
     return 0 if result.status in ok else 1
+
+
+def _meter_run(brain, cfg: Config, out):
+    """Count a terminal run's Claude calls against the same daily cap as the
+    app's (spend.py). Past the cap the run stops: raise daily_cap_usd in the
+    config to go on. Returns a function giving the cost line, None without one."""
+    from .spend import SpendLog, call_cost, model_label, money
+
+    log, job = SpendLog.in_data_dir(cfg.data_dir), []
+
+    def count(model, timing) -> None:
+        if (usd := call_cost(model, timing)) is not None:
+            log.add(usd)
+            job.append(usd)
+
+    for p in (brain.provider, getattr(brain.decider, "provider", None)):
+        if hasattr(p, "meter"):
+            p.meter = count
+
+    async def may_spend() -> bool:
+        if cfg.daily_cap_usd <= 0 or not hasattr(brain.provider, "meter") or log.today() < cfg.daily_cap_usd:
+            return True
+        out(f"today's {money(cfg.daily_cap_usd)} cap is reached; raise daily_cap_usd in the config to go on")
+        return False
+
+    brain.may_spend = may_spend
+
+    def line() -> str | None:
+        if not job:
+            return None
+        return f"cost: about {money(sum(job))} ({model_label(brain.provider.model)}); today {money(log.today())}"
+
+    return line
 
 
 async def _voice_start(args, cfg: Config, decider, brain, out):
@@ -1829,12 +1878,24 @@ def cmd_browser(args) -> int:
     return 0
 
 
+def keyless_decider(cfg: Config) -> str:
+    """The checker when the configured one has no key. With Claude as the
+    planner: Claude looks whether a job is done, the offline rules judge the
+    risk (decide/claude.py). The screen goes to no company that does not
+    already get it. Anything else: the offline checker alone."""
+    if _key_vendor(cfg.provider) == "anthropic" and _vendor_has_key(cfg, cfg.provider):
+        return CLAUDE_DECIDER
+    return "local"
+
+
 def serve_notes(cfg: Config) -> list[str]:
     """Adjust cfg for an unattended brain and say what changed, in plain words."""
     notes = []
     if not _vendor_has_key(cfg, cfg.decider):
-        notes.append(f"safety checker {cfg.decider} has no key, using the offline 'local' checker")
-        cfg.decider = "local"
+        fallback = keyless_decider(cfg)
+        what = "the offline 'local' checker" if fallback == "local" else f"the offline rules and {fallback}"
+        notes.append(f"safety checker {cfg.decider} has no key, using {what}")
+        cfg.decider = fallback
     if (
         not _vendor_has_key(cfg, cfg.stt)
         and _key_vendor(cfg.provider) == "deepseek"

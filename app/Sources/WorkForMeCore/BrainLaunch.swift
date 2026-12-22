@@ -44,7 +44,7 @@ public enum BrainLaunch {
         // Claude first: the default for a new install, and the fallback for a
         // name the app no longer knows.
         Provider(name: "Anthropic", vendor: "anthropic", keyAccount: "ANTHROPIC_API_KEY",
-                 defaultModel: "claude-haiku-5-5", keyHint: "console.anthropic.com/settings/keys"),
+                 defaultModel: ClaudeModels.auto, keyHint: "console.anthropic.com/settings/keys"),
         Provider(name: "OpenRouter", vendor: "openrouter", keyAccount: "OPENROUTER_API_KEY",
                  defaultModel: "google/gemini-3.1-flash-lite", keyHint: "One key for many models: openrouter.ai/keys"),
         Provider(name: "OpenAI", vendor: "openai", keyAccount: "OPENAI_API_KEY",
@@ -135,13 +135,13 @@ public enum BrainLaunch {
     public static func foreignListenerNote(url: String) -> String {
         let place = localEndpoint(url).map { "port \($0.port)" } ?? "the brain's port"
         return "Another program is using \(place), so Work For Me did not connect to it. Quit that program, "
-            + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Brain."
+            + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Models."
     }
 
     /// What the app says when auto-start is on but the brain it started is
     /// not there to prove itself; it opens no session then.
     public static let ownBrainMissingNote = "The brain Work For Me started is not running, so Work For Me did not connect. Retry, "
-        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Brain."
+        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Models."
 
     /// Constant-time comparison of two proofs.
     public static func proofsMatch(_ a: String, _ b: String) -> Bool {

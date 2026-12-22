@@ -55,6 +55,7 @@ from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
 from .prompt import build_context, system_prompt
+from .route import is_chain
 from .stream_guard import StreamGuard
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
@@ -127,6 +128,12 @@ def sends_keys(cmd: Command) -> bool:
     if cmd.verb in ("type", "press", "el_type", "el_press"):
         return True
     return cmd.verb == "hold" and cmd.args.get("key") != "mouse"
+
+
+# Claude (Auto): this many turns in a row that went wrong (nothing changed on
+# screen, a failed step, a done the check did not confirm, no usable reply)
+# move the job up to the next larger model.
+TROUBLE_LIMIT = 2
 
 
 @dataclass
@@ -287,7 +294,7 @@ def same_app(opened: str, front: str) -> bool:
 
 @dataclass
 class RunResult:
-    status: str  # done | asked | unverified | max_turns | timeout | stopped | stuck | error
+    status: str  # done | asked | unverified | max_turns | timeout | stopped | stuck | budget | error
     summary: str = ""
     turns: int = 0
     commands: int = 0
@@ -482,6 +489,9 @@ class Brain:
         self._turn_actions: list[str] = []
         self._prev_actions: list[str] = []
         self._repeat_streak = 0
+        # Claude (Auto): turns in a row that went wrong, and whether this one did.
+        self._trouble = 0
+        self._went_wrong = False
         self.replans_skipped = 0  # stale-plan checks the element table answered without a frame upload
         # Areas (changed_rect) that changed on their own during this task, not
         # right after an action: a video, a ticker, an animated ad.
@@ -1951,6 +1961,7 @@ class Brain:
             restarts=guard.restarts,
         )
         if n_cmds == 0:
+            self._went_wrong = not stopped
             self.feedback.append("Your last reply had no valid command lines. Reply with commands only.")
             if parser.prose:
                 self.print(f"model prose (ignored): {parser.prose[-1][:160]!r}")
@@ -1990,10 +2001,19 @@ class Brain:
             self._repeat_streak = 0
         self._prev_actions = list(acts)
         if len(self._repeat_blocked) == len(acts):
+            if self._step_up("stuck on the same step"):
+                self._repeat_streak, self._prev_actions = 0, []
+                self.feedback.append(
+                    "These actions ran twice and changed nothing, so they were skipped: "
+                    + "; ".join(self._repeat_blocked)
+                    + ". Look at the screen again and take another way."
+                )
+                return False
             result.status = "stuck"
             result.error = ("skipped a third attempt at the same actions: " + "; ".join(self._repeat_blocked))[:300]
             return True
         if self._repeat_streak == 1:
+            self._went_wrong = True
             self.feedback.append(
                 "You wrote exactly the same actions as last turn: " + "; ".join(acts) + ". They did not finish "
                 "the task. Do something different, or say what is blocking you. The same actions again will be "
@@ -2255,9 +2275,42 @@ class Brain:
         Guide); AgentActing when another run holds it."""
         return acting() if not self.cfg.dry_run and not self.cfg.guide else nullcontext()
 
+    async def may_spend(self) -> bool:
+        """Asked before every planner turn. False ends the run ("budget"):
+        the day's spending cap is reached and the user did not say yes
+        (server/dispatch.py)."""
+        return True
+
+    def _choose_model(self, task: str) -> None:
+        """Claude (Auto): the first model for this job (brain/route.py)."""
+        self._trouble, self._went_wrong = 0, False
+        choose = getattr(self.provider, "choose", None)
+        if callable(choose):
+            choose(is_chain(task))
+            self._log("model", model=self.provider.name, why="start")
+
+    def _step_up(self, why: str) -> bool:
+        """Claude (Auto): the next larger model for the rest of this job.
+        False with a locked model or already on the largest."""
+        up = getattr(self.provider, "step_up", None)
+        if not callable(up) or not up():
+            return False
+        self._trouble = 0
+        self.print(f"moving up to {self.provider.name}: {why}")
+        self._log("model", model=self.provider.name, why=why)
+        return True
+
+    def _judge_last_turn(self) -> None:
+        """Between turns: two turns in a row that went wrong move up a model."""
+        self._trouble = self._trouble + 1 if self._went_wrong else 0
+        self._went_wrong = False
+        if self._trouble >= TROUBLE_LIMIT:
+            self._step_up("two steps in a row went wrong")
+
     async def _run(self, task: str) -> RunResult:
         self.task = task
         start = self.clock.now()
+        self._choose_model(task)
         if self.tasks.active() is None:
             if self.note_task_id is None:
                 self.tasks.add(task, activate=True)
@@ -2276,6 +2329,7 @@ class Brain:
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         while turn < self.cfg.max_turns:
+            self._judge_last_turn()
             if self.killswitch.stopped:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
@@ -2296,6 +2350,10 @@ class Brain:
             if (why := await self._wait_frames()) is not None:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
+                break
+            if not await self.may_spend():
+                result.status = "budget"
+                result.error = "today's spending cap is reached"
                 break
             turn += 1
             early = None
@@ -2392,6 +2450,7 @@ class Brain:
                 if (self.cfg.verify_done or acted) and await self._settle():
                     # The done turn's own action changed nothing on screen
                     # (public #624): that is not done, whatever the summary says.
+                    self._went_wrong = True
                     self.print("done refused: the last action changed nothing on screen")
                     self._log("done_check", ok=False, reason="no visible change after the last action")
                     self.feedback.append(
@@ -2420,6 +2479,7 @@ class Brain:
                     )
                     break
                 if p is not None and p < self.cfg.done_threshold:
+                    self._went_wrong = True
                     # Verification already waited for the screen. Count this
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
@@ -2442,7 +2502,8 @@ class Brain:
                 result.status, result.summary = "done", summary
                 break
             # Let the screen react before the next observation.
-            await self._settle()
+            if await self._settle():
+                self._went_wrong = True
             if self._after_repeat(changes0, result):
                 break
         result.turns = turn

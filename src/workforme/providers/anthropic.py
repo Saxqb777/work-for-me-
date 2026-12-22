@@ -17,18 +17,28 @@ Two things keep the first command line quick:
   `fast_settings` turns thinking off (or to its lowest effort where it cannot
   be turned off) per model family. A 400 for the fast request is retried
   once with the plain one, the way gemini.py drops its thinking config.
+
+`meter`, when set, gets (model, timing) once for every request the API counted,
+also one that failed or was cut short: spend.py turns it into money.
 """
 
 from __future__ import annotations
 
 import re
-from typing import AsyncIterator, Sequence
+from contextlib import aclosing
+from typing import AsyncIterator, Callable, Sequence
 
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 API_VERSION = "2023-06-01"
 CACHE = {"type": "ephemeral"}  # the 5-minute cache; every hit refreshes it
+# Thinking counts against max_tokens. A model that always thinks gets this
+# much on top, so the command lines after it are not cut off. Only tokens
+# actually written are billed.
+THINKING_ROOM = 4000
+CHARS_PER_TOKEN = 3  # to estimate the output of a reply that was cut short
+_ALWAYS_THINKS = re.compile(r"claude-(?:sonnet-5-6|opus-5-[56]|fable-5(?:-\d+)?|mythos-5(?:-\d+)?)")
 
 
 def fast_settings(model: str) -> dict:
@@ -38,8 +48,8 @@ def fast_settings(model: str) -> dict:
       `thinking: disabled` at their default effort.
     - Claude Sonnet 5.5 rejects `disabled`; `between_tools` is how it turns
       thinking off (the planner sends no tools).
-    - Claude Opus 5.5, Fable and Mythos cannot turn thinking off; low effort
-      keeps it short.
+    - Claude Sonnet 5.6, Opus 5.5 and 5.6, Fable and Mythos cannot turn
+      thinking off; low effort keeps it short.
     - Opus 4.x, Sonnet 4.x, Haiku 4.5 and older do not think unless asked,
       and an unknown model keeps the API's defaults.
     """
@@ -48,9 +58,13 @@ def fast_settings(model: str) -> dict:
         return {"thinking": {"type": "between_tools"}}
     if re.fullmatch(r"claude-(?:haiku-5-5|sonnet-5|opus-5)", name):
         return {"thinking": {"type": "disabled"}}
-    if re.fullmatch(r"claude-(?:opus-5-5|fable-5(?:-\d+)?|mythos-5(?:-\d+)?)", name):
+    if _ALWAYS_THINKS.fullmatch(name):
         return {"output_config": {"effort": "low"}}
     return {}
+
+
+def always_thinks(model: str) -> bool:
+    return _ALWAYS_THINKS.fullmatch(model.lower().rsplit("/", 1)[-1]) is not None
 
 
 def build_payload(
@@ -72,6 +86,8 @@ def build_payload(
         ]
         # Images before the text of the last user turn, as Anthropic recommends.
         convo[-1]["content"] = blocks + convo[-1]["content"]
+    if always_thinks(model):
+        max_tokens += THINKING_ROOM
     payload: dict = {"model": model, "max_tokens": max_tokens, "messages": convo, "stream": True}
     if system:
         payload["system"] = [{"type": "text", "text": system, "cache_control": dict(CACHE)}] if fast else system
@@ -98,6 +114,7 @@ class AnthropicProvider:
         # False once the API refused the fast request and took the plain one:
         # later turns send the plain one straight away.
         self.fast = True
+        self.meter: Callable[[str, StreamTiming], None] | None = None
 
     async def stream(
         self,
@@ -114,21 +131,37 @@ class AnthropicProvider:
         payload = build_payload(self.model, messages, images, max_tokens, fast=self.fast)
         yielded = False
         try:
-            async for text in self._events(headers, payload):
-                yielded = True
-                yield text
+            async with aclosing(self._events(headers, payload)) as events:
+                async for text in events:
+                    yielded = True
+                    yield text
             return
         except ProviderError as exc:
             if yielded or not self.fast or not _refused(exc):
                 raise
         self.timing = StreamTiming()
-        async for text in self._events(headers, build_payload(self.model, messages, images, max_tokens, fast=False)):
-            yield text
+        payload = build_payload(self.model, messages, images, max_tokens, fast=False)
+        async with aclosing(self._events(headers, payload)) as events:
+            async for text in events:
+                yield text
         self.fast = False
 
     async def _events(self, headers: dict, payload: dict) -> AsyncIterator[str]:
+        timing, chars = self.timing, 0
+        try:
+            async with aclosing(self._read(headers, payload, timing)) as reply:
+                async for text in reply:
+                    chars += len(text)
+                    yield text
+        finally:
+            if self.meter is not None and timing.input_tokens is not None:
+                if timing.done_at is None:  # cut short: the final count never came
+                    timing.output_tokens = max(timing.output_tokens or 0, chars // CHARS_PER_TOKEN)
+                self.meter(self.model, timing)
+
+    async def _read(self, headers: dict, payload: dict, timing: StreamTiming) -> AsyncIterator[str]:
         async for ev in sse_json(
-            f"{self.base_url}/messages", headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
+            f"{self.base_url}/messages", headers=headers, payload=payload, timing=timing, base_url=self.base_url
         ):
             kind = ev.get("type")
             if kind == "content_block_delta":
@@ -141,7 +174,7 @@ class AnthropicProvider:
                 if not isinstance(text, str):
                     raise ProviderError("Anthropic sent an invalid content block delta")
                 if text:
-                    self.timing.mark_token()
+                    timing.mark_token()
                     yield text
             elif kind == "message_start":
                 usage = ev.get("message", {}).get("usage", {})
@@ -151,17 +184,104 @@ class AnthropicProvider:
                 # Every prompt token, as the other adapters count them; the
                 # cached share is kept apart. input_tokens alone is only the
                 # part after the last cache breakpoint.
-                self.timing.input_tokens = fresh + read + written if isinstance(fresh, int) else fresh
-                self.timing.cached_input_tokens = read if isinstance(read, int) else None
+                timing.input_tokens = fresh + read + written if isinstance(fresh, int) else fresh
+                timing.cached_input_tokens = read if isinstance(read, int) else None
+                timing.cache_write_tokens = written if isinstance(written, int) else None
             elif kind == "message_delta":
-                self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
+                timing.output_tokens = ev.get("usage", {}).get("output_tokens")
             elif kind == "error":
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":
-                self.timing.mark_done()
+                timing.mark_done()
                 return
         raise ProviderError("Anthropic stream ended before message_stop")
 
 
-def create(model: str, config) -> AnthropicProvider:
-    return AnthropicProvider(model, config.api_key("anthropic"), config.base_url("anthropic"))
+# "Claude (Auto)": the smallest Claude that does the job.
+AUTO = "auto"
+AUTO_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6")
+# Refusals of the model itself, not of this request: no access, or not there.
+_NO_MODEL = re.compile(r"HTTP (?:400|403|404) from ")
+
+
+class ClaudeAuto:
+    """Three Claude models behind one provider. `choose` picks the first from
+    the request (brain/route.py: a small job starts on Haiku, a chain on
+    Sonnet) and `step_up` moves up one for the rest of the job when steps
+    keep failing. Each job gets its own instance, so the next one starts
+    small again. `name`, `model` and `timing` are the current model's.
+
+    A model the account cannot use (some organizations cannot use every one)
+    is dropped for this job and the next one down takes the turn."""
+
+    supports_images = True
+    supports_audio_in = False
+
+    def __init__(self, tiers: Sequence[AnthropicProvider]):
+        self.tiers = list(tiers)
+        self.tier = 0
+
+    @property
+    def current(self) -> AnthropicProvider:
+        return self.tiers[self.tier]
+
+    @property
+    def model(self) -> str:
+        return self.current.model
+
+    @property
+    def name(self) -> str:
+        return self.current.name
+
+    @property
+    def timing(self) -> StreamTiming:
+        return self.current.timing
+
+    @property
+    def meter(self):
+        return self.current.meter
+
+    @meter.setter
+    def meter(self, value) -> None:
+        for p in self.tiers:
+            p.meter = value
+
+    def choose(self, chain: bool) -> None:
+        self.tier = min(1 if chain else 0, len(self.tiers) - 1)
+
+    def step_up(self) -> bool:
+        """The next larger model from here on; False when this is the largest."""
+        if self.tier + 1 >= len(self.tiers):
+            return False
+        self.tier += 1
+        return True
+
+    async def stream(
+        self,
+        messages: list[Message],
+        *,
+        images: Sequence[Frame] = (),
+        tools: Sequence[ToolSpec] = (),
+        max_tokens: int = 800,
+    ) -> AsyncIterator[str]:
+        while True:
+            yielded = False
+            try:
+                reply = self.current.stream(messages, images=images, tools=tools, max_tokens=max_tokens)
+                async with aclosing(reply) as texts:
+                    async for text in texts:
+                        yielded = True
+                        yield text
+                return
+            except ProviderError as exc:
+                if yielded or self.tier == 0 or not _NO_MODEL.match(str(exc)):
+                    raise
+                del self.tiers[self.tier :]
+                self.tier -= 1
+
+
+def create(model: str, config) -> AnthropicProvider | ClaudeAuto:
+    key, base_url = config.api_key("anthropic"), config.base_url("anthropic")
+    if model.lower() == AUTO:
+        return ClaudeAuto([AnthropicProvider(m, key, base_url) for m in AUTO_MODELS])
+    return AnthropicProvider(model, key, base_url)

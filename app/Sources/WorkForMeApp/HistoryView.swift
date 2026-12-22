@@ -1,12 +1,14 @@
 import WorkForMeClient
+import WorkForMeCore
 import SwiftUI
 
 /// History: tasks by day, each action with its six clocks
-/// (See, Send, Think, Act, App, Check). 780 x 520.
+/// (See, Send, Think, Act, App, Check), which model did it and what it cost.
 struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
     @ViewState var query = ""
+    @FocusState private var listFocused: Bool
 
     var filtered: [TaskRecord] {
         Self.filter(state.tasks, matching: query)
@@ -36,41 +38,110 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                ForEach(groups, id: \.0) { g in
-                    Section(g.0) {
-                        ForEach(g.1) { t in row(t).tag(t.id) }
-                    }
+        HStack(spacing: 0) {
+            SideColumn(width: 248) {
+                search.padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 6)
+                list
+                if let usd = state.todaysSpend { today(usd) }
+            }
+            Group {
+                if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
+                    detail(t)
+                } else {
+                    Text(Self.searchTerm(query).isEmpty ? "No jobs yet. The first one you give it shows up here." : "No jobs match your search")
+                        .font(T.body).foregroundStyle(P.ink2)
                 }
             }
-            .searchable(text: $query, placement: .sidebar, prompt: "Search jobs")
-            .navigationSplitViewColumnWidth(230)
-        } detail: {
-            if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
-                detail(t)
-            } else {
-                Text(Self.searchTerm(query).isEmpty ? "No jobs yet" : "No jobs match your search").font(T.body).foregroundStyle(P.ink2)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(P.surface)
         }
         .tint(P.canopy)
         .frame(minWidth: 780, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
+            listFocused = true  // the arrow keys work at once; the search waits for a click
         }
+    }
+
+    private var search: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(P.ink3)
+            TextField("Search jobs", text: $query, prompt: Text("Search jobs"))
+                .textFieldStyle(.plain).font(T.body).foregroundStyle(P.ink)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(P.ink3)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, 8).frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(P.hairlineStrong, lineWidth: 0.5))
+    }
+
+    /// The jobs by day. Up and down move through them once the list has the keyboard.
+    private var list: some View {
+        let shown = Self.detailTask(from: state.tasks, matching: query, selection: selection)?.id
+        return ScrollViewReader { scroller in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(groups, id: \.0) { g in
+                        FormHeader(g.0).padding(.leading, 10).padding(.top, 10).padding(.bottom, 2)
+                        ForEach(g.1) { t in
+                            Button { selection = t.id; listFocused = true } label: { row(t) }
+                                .buttonStyle(SideRow(on: t.id == shown))
+                                .accessibilityAddTraits(t.id == shown ? .isSelected : [])
+                                .id(t.id)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10).padding(.bottom, 10)
+            }
+            .focusable().focusEffectDisabled().focused($listFocused)
+            .onMoveCommand { way in
+                guard way == .up || way == .down, let next = Self.next(in: groups.flatMap(\.1), after: shown, down: way == .down) else { return }
+                selection = next
+                scroller.scrollTo(next)
+            }
+        }
+    }
+
+    /// The job above or below the one shown; nil at either end.
+    static func next(in tasks: [TaskRecord], after id: String?, down: Bool) -> String? {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return tasks.first?.id }
+        let n = i + (down ? 1 : -1)
+        return tasks.indices.contains(n) ? tasks[n].id : nil
+    }
+
+    private func today(_ usd: Double) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            FormHeader("Today")
+            Spacer()
+            Text(Spend.about(usd)).font(T.ticketStrong).foregroundStyle(P.ink)
+            if state.dailyCap > 0 {
+                Text("of \(Spend.money(state.dailyCap))").font(T.ticket).foregroundStyle(P.ink2)
+            }
+        }
+        .padding(.horizontal, 14).frame(height: 38)
+        .overlay(alignment: .top) { Rectangle().fill(P.hairline).frame(height: 0.5) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Spend.today(usd, cap: state.dailyCap))
+        .help("What Claude cost today: an estimate from its public prices")
     }
 
     func row(_ t: TaskRecord) -> some View {
         HStack(spacing: 8) {
             StepGlyph(status: t.state == "active" ? .active : t.landed ? .done : .failed)
             VStack(alignment: .leading, spacing: 1) {
-                Text(t.title).font(T.body).lineLimit(1)
-                Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
+                Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1)
+                Text([t.started.formatted(date: .omitted, time: .shortened), t.cost.map(Spend.about)].compactMap { $0 }.joined(separator: " · "))
+                    .font(T.caption).foregroundStyle(P.ink3)
             }
-            Spacer()
-            Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)
+            Spacer(minLength: 4)
+            Text(formatDuration(t.duration)).font(T.caption.monospacedDigit()).foregroundStyle(P.ink3)
         }
-        .frame(height: 34)
+        .frame(height: 40)
         .accessibilityElement(children: .combine)
     }
 
@@ -82,6 +153,9 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(t.title).font(T.title).foregroundStyle(P.ink)
                     Text(meta(t, waited: waited)).font(T.caption).foregroundStyle(P.ink2)
+                    if let line = Spend.line(model: t.model, usd: t.cost) {
+                        Text(line).font(T.ticket).foregroundStyle(P.ink2)
+                    }
                 }
                 if !t.notes.isEmpty {
                     Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
@@ -117,7 +191,9 @@ struct HistoryView: View {
         let cal = Calendar.current
         let day = cal.isDateInToday(t.started) ? "Today" : cal.isDateInYesterday(t.started) ? "Yesterday"
             : t.started.formatted(.dateTime.day().month(.abbreviated))
-        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(t.mode.capitalized) · \(t.steps.count) actions · \(String(format: "%.1f s", t.duration))"
+        let mode = InputMode(rawValue: t.mode)?.title ?? t.mode.capitalized
+        let actions = t.steps.count == 1 ? "1 action" : "\(t.steps.count) actions"
+        var s = "\(day) \(t.started.formatted(date: .omitted, time: .shortened)) · \(mode) · \(actions) · \(String(format: "%.1f s", t.duration))"
         if waited > 0 { s += String(format: ", %.1f s of it waiting for you", waited / 1000) }
         return s
     }

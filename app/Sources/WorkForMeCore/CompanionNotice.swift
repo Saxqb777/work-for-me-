@@ -49,6 +49,8 @@ public struct CompanionNotice: Equatable, Sendable {
             short = "Stuck on the same step, so I stopped"
         case "max_turns":
             short = "Ran out of steps before finishing"
+        case "budget":
+            short = "Daily cap reached, so I stopped"
         case "unverified":
             short = "Done, but I could not confirm it"
         case "instant":
@@ -101,7 +103,7 @@ public struct CompanionNotice: Equatable, Sendable {
         return CompanionNotice(
             short: "Can't reach the brain",
             full: "Work For Me could not reach the brain after \(tries) tries" + (why.isEmpty ? "" : " (\(why))")
-                + ". Check Settings > Brain, or ask again to try once more.")
+                + ". Check Settings > Models, or ask again to try once more.")
     }
 }
 

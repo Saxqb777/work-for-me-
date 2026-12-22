@@ -156,8 +156,6 @@ class WireGate(SafetyGate):
 
     async def ask(self, cmd, verdict):
         s = self.s
-        key = uuid.uuid4().hex
-        await s.label("Waiting for you")
         # A floor on the target names what the line lands on: `press space
         # (button "Delete selected")`, `press #2 (button "OK" in dialog ...)`.
         target = (
@@ -167,20 +165,7 @@ class WireGate(SafetyGate):
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
         summary = what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else "")
-        # The phone remote (phone/server.py) shows the open question and may
-        # answer it like the app does: once, with the same yes or no.
-        confirms = getattr(s, "confirms", None)
-        if confirms is not None:
-            confirms[key] = {"summary": summary, "deadline": time.monotonic() + 60}
-        try:
-            approved = await s.request(
-                key, "confirm.request", 60, confirm_id=key, cmd_id=s.cmd_id, summary=summary, countdown_s=60
-            )
-        finally:
-            if confirms is not None:
-                confirms.pop(key, None)
-        await s.label("Working")
-        return approved is True
+        return await ask_user(s, summary, s.cmd_id)
 
     async def finalize(self, cmd, v):
         v = self.ordered_verdict(cmd, v)
@@ -504,6 +489,27 @@ def client_to_session(at, frame):
     return at + (frame.t - client_ts)
 
 
+async def ask_user(s, summary: str, cmd_id: str | None = None) -> bool:
+    """Put one yes-or-no question to the user of session `s`. No answer
+    within 60 seconds is a no."""
+    key = uuid.uuid4().hex
+    await s.label("Waiting for you")
+    # The phone remote (phone/server.py) shows the open question and may
+    # answer it like the app does: once, with the same yes or no.
+    confirms = getattr(s, "confirms", None)
+    if confirms is not None:
+        confirms[key] = {"summary": summary, "deadline": time.monotonic() + 60}
+    try:
+        approved = await s.request(
+            key, "confirm.request", 60, confirm_id=key, cmd_id=cmd_id, summary=summary, countdown_s=60
+        )
+    finally:
+        if confirms is not None:
+            confirms.pop(key, None)
+    await s.label("Working")
+    return approved is True
+
+
 class SessionBrain(Brain):
     recording: Recording | None = None
     teaching: TeachRecorder | None = None  # teach mode: the user task's steps, with variables
@@ -514,6 +520,9 @@ class SessionBrain(Brain):
         super().__init__(*args, **kwargs)
         if isinstance(self.executor, WireSink):
             self.executor.stopping = self._stopping
+
+    async def may_spend(self):
+        return await self.executor.s.may_spend(self)
 
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when
@@ -634,6 +643,7 @@ class SessionBrain(Brain):
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
+                self._went_wrong = True
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
                 self.killswitch.trigger("command failed or denied")

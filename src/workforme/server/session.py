@@ -46,7 +46,8 @@ from ..memory import MemoryBook, MemoryBookError, apply_command, parse_command a
 from ..browser.page import PageSource, SessionElements
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from ..spend import SpendLog, call_cost, model_label, money
+from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, ask_user, scripted
 from . import routines
 
 
@@ -230,6 +231,8 @@ def failure_message(result) -> str:
         # The repeat guard's reason quotes the repeated lines, which can hold
         # text the model typed: never echoed to the overlay, History or log.
         text = "Stopped: the same actions kept repeating without progress"
+    elif result.status == "budget":
+        text = "Stopped at today's spending cap. Raise it in Settings > Models"
     elif result.status == "stopped":
         text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
     else:
@@ -292,6 +295,14 @@ class Session:
         self.acting = False
         self.acting_owner = None
         self.current = None
+        # What Claude calls cost (spend.py): the day's total on disk, each
+        # job's here, and the job the user let run past the daily cap.
+        data_dir = getattr(cfg, "data_dir", "")
+        self.spend = SpendLog.in_data_dir(data_dir) if data_dir else None
+        self.daily_cap = float(getattr(cfg, "daily_cap_usd", 0) or 0)
+        self.job_spend: dict[int, float] = {}
+        self.past_cap: int | None = None
+        self._spend_sends: set[asyncio.Task] = set()
         self.stopping = False
         self.stopped = set()
         self.state = {}
@@ -535,6 +546,13 @@ class Session:
         self.platform = platform
         if data.get("app_notes") is False:
             self.app_notes = False
+        if (cap := data.get("daily_cap_usd")) is not None:
+            if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 <= cap <= 10_000:
+                raise ValueError("invalid daily_cap_usd")
+            # Like confirmations: any client may tighten the cap, only the app
+            # that started the brain raises it or turns it off (0).
+            if self.owner or (cap > 0 and (self.daily_cap <= 0 or cap < self.daily_cap)):
+                self.daily_cap = float(cap)
         await self.emit(
             "session.created",
             session=self.id,
@@ -548,8 +566,64 @@ class Session:
             **({"owner_proof": self.owner_proof} if self.owner_proof else {}),
         )
         await self.emit("computer.label.updated", label=self.status)
+        if split_spec(self.cfg.provider)[0] in ("anthropic", "claude"):
+            await self.emit_spend(None, None, None)
         if self.warming is None and split_spec(self.cfg.provider)[0] in WARM_VENDORS:
             self.warming = asyncio.create_task(self.warm_provider())
+
+    # ------------------------------------------------------------- spending
+    async def emit_spend(self, task_id, model, job_usd):
+        await self.emit(
+            "spend.updated",
+            task_id=task_id,
+            model=model,
+            job_usd=job_usd,
+            today_usd=round(self.spend.today(), 6) if self.spend else 0.0,
+            cap_usd=self.daily_cap,
+        )
+
+    def meter(self, b):
+        """Count what this brain's Claude calls cost: the planner's and the checker's."""
+
+        def spent(model, timing):
+            usd, tid = call_cost(model, timing), self.current
+            if usd is not None:
+                if self.spend:
+                    self.spend.add(usd)
+                if tid is not None:
+                    self.job_spend[tid] = self.job_spend.get(tid, 0.0) + usd
+            job = self.job_spend.get(tid) if tid is not None else None
+            label = model_label(getattr(b.provider, "model", ""))
+
+            async def tell():
+                with suppress(Exception):  # the client may be gone; the total is on disk
+                    await self.emit_spend(tid, label, None if job is None else round(job, 6))
+
+            # Called while a reply closes, also from a cancelled turn: the
+            # message goes out on its own.
+            send = asyncio.create_task(tell())
+            self._spend_sends.add(send)
+            send.add_done_callback(self._spend_sends.discard)
+
+        for p in (b.provider, getattr(b.decider, "provider", None)):
+            if hasattr(p, "meter"):
+                p.meter = spent
+
+    async def may_spend(self, b) -> bool:
+        """The daily cap, before each model turn: past it the user is asked
+        once per job. No answer is a no."""
+        if self.daily_cap <= 0 or self.spend is None or not hasattr(b.provider, "meter"):
+            return True
+        if self.current is not None and self.past_cap == self.current:
+            return True
+        if self.spend.today() < self.daily_cap:
+            return True
+        if b.hold is not None:
+            await b.hold.wait()  # an early plan asks nothing before the recording ends
+        if await ask_user(self, f"Today's {money(self.daily_cap)} cap is reached. Keep going with this job?"):
+            self.past_cap = self.current
+            return True
+        return False
 
     async def warm_provider(self):
         """Get the configured planner ready while the user is still speaking:
@@ -1101,6 +1175,7 @@ class Session:
                 actions=self.runs_actions(guide),
             ),
         )
+        self.meter(b)
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
         if planning and self.draw_notes:
@@ -1446,15 +1521,24 @@ class Session:
             await self.label("Listening")
             await self.publish_tasks()
 
+    def size_job(self, b, request) -> float:
+        """Give brain `b` the turns and time this job gets (a chain more);
+        the time is returned."""
+        turns, seconds = self.cfg.limits_for(self.mode, request)
+        if isinstance(getattr(b, "cfg", None), BrainConfig):
+            b.cfg = replace(b.cfg, max_turns=turns, max_seconds=seconds)
+        return seconds
+
     async def plan(self, b, t, routine=None, request=None, extra=()):
         """request: what the planner runs when it is not the title (a
         taught routine filled with this run's values). extra: private hints
         the planner also gets when a replay hands off."""
         candidate = None
+        seconds = self.size_job(b, request or t.title)
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            async with asyncio.timeout(seconds):
                 await self.fresh()
                 self.planning = b
                 try:
@@ -1467,6 +1551,7 @@ class Session:
                                 raise ValueError("capture stopped")
                             hint = routines.handoff(b, routine)
                             b = self.planning = self.brain(planning=True)
+                            self.size_job(b, routine.request)
                             b.hints.append(hint)
                             b.private_hints.append(hint)
                             b.hints.extend(extra)

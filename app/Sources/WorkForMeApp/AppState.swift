@@ -33,6 +33,10 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var mode: String
     var notes: [String] = []
     var steps: [Step] = []
+    /// Who did it ("Claude Sonnet") and what it cost, in US dollars. Nil for
+    /// other providers and in older records.
+    var model: String?
+    var cost: Double?
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
 }
@@ -67,6 +71,15 @@ enum TaskBook {
                                     mode: mode, notes: t.notes ?? []), at: 0)
         }
         tasks = retainingHistory(tasks, session: session)
+    }
+
+    /// The model and cost of a job, on the record of its own run.
+    static func spend(_ s: SpendUpdated, session: String?, in tasks: inout [TaskRecord]) {
+        guard let id = s.task_id else { return }
+        let key = run(session: session, task: String(id))
+        guard let i = tasks.firstIndex(where: { $0.run == key }) else { return }
+        tasks[i].model = s.model ?? tasks[i].model
+        tasks[i].cost = s.job_usd ?? tasks[i].cost
     }
 
     /// Keep the newest 200 finished records and this session's unfinished
@@ -159,7 +172,7 @@ final class AppState: ObservableObject {
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
     @Published var countdown: Int {
         didSet {
-            let clamped = min(10, max(1, countdown))
+            let clamped = Self.wait(countdown)
             if clamped != countdown {
                 countdown = clamped
                 return
@@ -168,6 +181,30 @@ final class AppState: ObservableObject {
             session?.confirmCountdown = Double(countdown)
         }
     }
+    /// Seconds a question waits: up to the minute the brain keeps it open.
+    static func wait(_ seconds: Int) -> Int { min(60, max(5, seconds)) }
+
+    /// US dollars of Claude use a day before the next step asks first; 0 is no cap.
+    @Published var dailyCap: Double {
+        didSet {
+            defaults.set(dailyCap, forKey: "dailyCap")
+            if dailyCap != oldValue { capChanged() }
+        }
+    }
+    /// The saved cap when it is an amount, else the default.
+    static func cap(_ saved: Double?) -> Double {
+        guard let saved, saved.isFinite, (0...10_000).contains(saved) else { return Spend.defaultCap }
+        return saved
+    }
+    /// The day's Claude total as the brain last said it, and when.
+    @Published private(set) var spentToday: (usd: Double, at: Date)?
+    /// Today's total; nil before the brain says one (or since midnight).
+    var todaysSpend: Double? {
+        spentToday.flatMap { Calendar.current.isDateInToday($0.at) ? $0.usd : nil }
+    }
+    /// A new cap waits here while a job runs.
+    private var capWaits = false
+
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
@@ -392,8 +429,8 @@ final class AppState: ObservableObject {
         model = d.string(forKey: "model") ?? BrainLaunch.provider(named: "Anthropic").defaultModel
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
-        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
-        countdown = min(10, max(1, storedCountdown))
+        countdown = Self.wait(d.object(forKey: "countdown") as? Int ?? 60)
+        dailyCap = Self.cap(d.object(forKey: "dailyCap") as? Double)
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
@@ -603,7 +640,7 @@ final class AppState: ObservableObject {
             return
         }
         guard let url = BrainLaunch.sessionURL(brainURL) else {
-            let why = "Enter a valid ws:// or wss:// address in Settings > Brain."
+            let why = "Enter a valid ws:// or wss:// address in Settings > Models."
             status = .unreachable(why)
             brainNote = why
             failPending(why)
@@ -737,6 +774,8 @@ final class AppState: ObservableObject {
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
         cfg.confirmations = confirmRisky
         cfg.confirmCountdown = Double(countdown)
+        cfg.dailyCapUSD = dailyCap
+        capWaits = false
         cfg.captureEnabled = disclosureAccepted
         cfg.pointerTolerance = pointerTolerance
         cfg.capture.includeOwnWindows = letModelSeeWorkForMe
@@ -822,6 +861,10 @@ final class AppState: ObservableObject {
             if n.full != n.short { self?.showProblem(n.full) }
         }
         s.events.clock = { [weak self] c in self?.clock(c) }
+        s.events.spend = { [weak self, weak s] spent in
+            guard let self, let s, self.session === s else { return }
+            self.spendUpdated(spent)
+        }
         s.events.log = { NSLog("Work For Me: %@", $0) }
     }
 
@@ -1109,6 +1152,25 @@ final class AppState: ObservableObject {
         }
         HistoryStore.save(tasks, session: brainSession)
         demoProgress(t)
+        if capWaits, current == nil {  // after the job's last words have arrived
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.capWaits, self.current == nil, !self.listening else { return }
+                self.connect()
+            }
+        }
+    }
+
+    func spendUpdated(_ s: SpendUpdated) {
+        spentToday = (s.today_usd, Date())
+        TaskBook.spend(s, session: brainSession, in: &tasks)
+        if s.task_id != nil { HistoryStore.save(tasks, session: brainSession) }
+    }
+
+    /// The brain reads the cap when a session opens. A job in hand keeps the
+    /// cap it started with; the new one counts from the next job.
+    func capChanged() {
+        guard session != nil else { return }
+        if current != nil || listening { capWaits = true } else { connect() }
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {

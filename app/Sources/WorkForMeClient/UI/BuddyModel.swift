@@ -191,7 +191,7 @@ public final class BuddyModel: ObservableObject {
     public func requestConfirm(id: String, summary: String, countdown: Double) {
         confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: Self.now)
         set(state: .waiting, text: "Waiting for you")
-        Announcer.shared.announce("Work For Me wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
+        Announcer.shared.announce("Work For Me needs your OK: \(summary). No answer in \(Int(countdown)) seconds means no.", high: true)
     }
 
     public func answerConfirm(_ approved: Bool) {

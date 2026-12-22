@@ -3,6 +3,8 @@
 Specs:
   local                          offline heuristics (default, no network)
   openai:gpt-6-luna              OpenAI Decisions API
+  anthropic:claude-haiku-5-5     Claude checks the screen, the offline rules
+                                 judge the risk (claude.py)
   structured:<provider spec>     JSON answers from any provider, e.g.
                                  structured:openrouter:google/gemini-2.5-flash
   jev[:<model>]                  TypeSafe Jev (optional)
@@ -27,6 +29,8 @@ DECIDERS: dict[str, str] = {
     "heuristic": "local",
     "none": "local",
     "fake": "fake",
+    "anthropic": "claude",
+    "claude": "claude",
     "openai": "openai_decisions",
     "openai-decisions": "openai_decisions",
     "decisions": "openai_decisions",

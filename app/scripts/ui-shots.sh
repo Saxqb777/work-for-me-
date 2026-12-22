@@ -42,7 +42,7 @@ fi
 if [ "$WHAT" = windows ] || [ "$WHAT" = all ]; then
   for theme in light dark; do
     for w in bar bar-listening receipt receipt-job receipt-ok receipt-demo \
-             jobs jobs-scheduled jobs-people jobs-routines jobs-apps jobs-browser jobs-phone jobs-settings \
+             jobs jobs-scheduled jobs-people jobs-routines jobs-apps jobs-browser jobs-phone jobs-settings jobs-settings-models jobs-settings-safety \
              onboarding onboarding-share onboarding-permissions onboarding-voice onboarding-practice disclosure; do
       shot_window "$w" "$theme"
     done

@@ -65,7 +65,11 @@ struct OnboardingView: View {
                 .id(flow.step)
                 .transition(pageTransition)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        // As tall as the window: its title bar adds to the height it asks for,
+        // and a fixed one left a white strip under the footer.
+        .frame(width: Self.size.width)
+        .frame(minHeight: Self.size.height, idealHeight: Self.size.height,
+               maxHeight: isStatic ? Self.size.height : .infinity)
         .ignoresSafeArea()
         .onAppear {
             perms.poll()

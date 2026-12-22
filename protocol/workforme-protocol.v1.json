@@ -107,7 +107,7 @@
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
-          "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
+          "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "spend.updated", "error",
           "live.state", "live.transcript", "live.activity", "ax.query"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -142,6 +142,7 @@
         {"if": {"properties": {"type": {"const": "say"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Say"}}}},
         {"if": {"properties": {"type": {"const": "task.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/TaskUpdated"}}}},
         {"if": {"properties": {"type": {"const": "clock.report"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ClockReport"}}}},
+        {"if": {"properties": {"type": {"const": "spend.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SpendUpdated"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
@@ -181,6 +182,7 @@
         "confirmations": {"type": "boolean"},
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
         "app_notes": {"type": "boolean"},
+        "daily_cap_usd": {"type": "number", "minimum": 0, "maximum": 10000, "description": "US dollars of Claude use a day before the next step asks first; 0 is no cap. Only the app that started the brain may raise it."},
         "owner_nonce": {"type": "string", "pattern": "^[A-Za-z0-9]{32,128}$", "description": "Fresh per session, from the app that started the brain only."},
         "owner_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "hex HMAC-SHA256(owner token, \"workforme owner app\\n\" + owner_nonce). The token itself is never sent."}
       },
@@ -528,6 +530,19 @@
         "fb": {"type": ["number", "null"]}
       },
       "examples": [{"cmd_id": "0001", "obs": 12.5, "net": 1.0, "inf": 300.0, "line": 20.0, "disp": 3.0, "app": null, "fb": null}]
+    },
+    "SpendUpdated": {
+      "x-events": ["spend.updated"], "x-direction": "brain-to-client", "x-swift": "SpendUpdated",
+      "description": "What Claude calls cost, in US dollars: an estimate from the public price list and each reply's token counts. Sent when the session opens (no task) and after every Claude call. model is the one working now (\"Claude Sonnet\"); job_usd is null while the model has no known price. cap_usd 0: no daily cap.",
+      "type": "object", "required": ["today_usd", "cap_usd"], "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": ["integer", "null"]},
+        "model": {"type": ["string", "null"], "maxLength": 64},
+        "job_usd": {"type": ["number", "null"], "minimum": 0},
+        "today_usd": {"type": "number", "minimum": 0},
+        "cap_usd": {"type": "number", "minimum": 0}
+      },
+      "examples": [{"task_id": 5, "model": "Claude Sonnet", "job_usd": 0.038, "today_usd": 0.42, "cap_usd": 5}]
     },
     "Error": {
       "x-events": ["error"], "x-direction": "brain-to-client", "x-swift": "ErrorEvent",

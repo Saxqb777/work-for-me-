@@ -181,13 +181,19 @@ def check_base_url(vendor: str, url: str) -> None:
 # The repeat detector and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
+# A chain ("open Teams, download this, open Claude and give it to that chat")
+# needs a turn or two for each step, and may wait for the user's OK: more
+# turns, more time (brain/route.py reads the request).
+CHAIN_MAX_TURNS = 30
+CHAIN_MAX_SECONDS = 600.0
 
 
 @dataclass
 class Config:
-    # Claude Haiku 5.5: the fastest Claude, with the system prompt cached and
-    # thinking off (providers/anthropic.py).
-    provider: str = "anthropic:claude-haiku-5-5"
+    # Claude (Auto): a small job runs on Haiku, a chain on Sonnet, and a job
+    # that gets stuck moves up a model (providers/anthropic.py ClaudeAuto).
+    # "anthropic:claude-haiku-5-5" and so on lock one model.
+    provider: str = "anthropic:auto"
     decider: str = "openai:gpt-6-luna"
     dry_run: bool = True
 
@@ -208,6 +214,9 @@ class Config:
     max_turns: int = 0
     max_seconds: float = 120.0
     max_tokens: int = 600
+    # US dollars of Claude use in one day before the next step asks first
+    # (spend.py). 0: no cap.
+    daily_cap_usd: float = 5.0
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
@@ -368,6 +377,19 @@ class Config:
         if self.max_turns > 0:
             return self.max_turns
         return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+
+    def limits_for(self, mode: str, request: str) -> tuple[int, float]:
+        """(turns, seconds) for one job. A chain that acts gets more of each,
+        unless the user set max_turns or max_seconds themselves."""
+        from .brain.route import is_chain
+
+        turns, seconds = self.turns_for(mode), self.max_seconds
+        if mode in ("background", "drive") and is_chain(request):
+            if self.max_turns <= 0:
+                turns = CHAIN_MAX_TURNS
+            if seconds == Config.max_seconds:
+                seconds = CHAIN_MAX_SECONDS
+        return turns, seconds
 
     def public_dict(self) -> dict[str, Any]:
         """Config for logs. Contains env var names only, never values."""

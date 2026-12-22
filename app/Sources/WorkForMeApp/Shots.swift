@@ -45,7 +45,7 @@ enum Shots {
                 }
                 state.tasks[0].steps.append(Step(id: "c6", line: "press \"Send\"", text: "Send the request", status: .waiting))
                 state.overlay.model.requestConfirm(id: "shot", summary: "Send to Claude: \u{201C}Summarize this deck in 5 bullets\u{201D}",
-                                                   countdown: 12)
+                                                   countdown: 60)
             default:  // the Demo model with a Codex CLI signed in
                 state.provider = "Demo"
                 state.model = "demo"
@@ -64,10 +64,13 @@ enum Shots {
             }
             w = transparentWindow(CommandBarView(state: state))
         case _ where name == "jobs" || name.hasPrefix("jobs-"):
-            let tab = JobsTab.allCases.first { "jobs-" + $0.rawValue.lowercased() == name } ?? .jobs
+            let tab = JobsTab.allCases.first { name == "jobs-" + $0.rawValue.lowercased() || name.hasPrefix("jobs-" + $0.rawValue.lowercased() + "-") } ?? .jobs
             BrainCLI.sample = sampleAnswer
             let sel = JobsSelection()
             sel.tab = tab
+            if let pane = SettingsView.Pane.allCases.first(where: { name == "jobs-settings-" + $0.rawValue.lowercased() }) {
+                sel.settings = pane
+            }
             w = JobsWindow.make(state: state, selection: sel)
         case _ where name == "onboarding" || name.hasPrefix("onboarding-"):
             // onboarding (agent), onboarding-share, -permissions, -voice, -practice (old names still work)
@@ -174,6 +177,7 @@ enum Shots {
             step("c4", "open \"Claude\"", "Open Claude", .todo, []),
             step("c5", "attach \"Q3-deck.pdf\"", "Attach Q3-deck.pdf", .todo, []),
         ]
+        (current.model, current.cost) = ("Claude Sonnet", 0.038)
         var t1 = TaskRecord(id: "8", title: "Search for Jev", state: "done", started: now.addingTimeInterval(-600), ended: now.addingTimeInterval(-591.6), mode: "background",
                             notes: ["Typed Jev in Directory and pressed Search after the 3 s confirm. One result, Jev Lindqvist."])
         t1.steps = [
@@ -182,10 +186,15 @@ enum Shots {
             step("a3", "click 852 116", "Pressed Search", .done, [90, 40, 410, 3260, 120, 100], waited: 3000),
             step("a4", "check \"Results for Jev\"", "Confirmed one result", .done, [60, 30, 300, 0, 0, 70]),
         ]
-        let t2 = TaskRecord(id: "7", title: "Rename the Q4 deck in Finder", state: "done", started: now.addingTimeInterval(-7200), ended: now.addingTimeInterval(-7186), mode: "background")
-        let t3 = TaskRecord(id: "6", title: "Find the Kitehouse invoice in Mail", state: "done", started: now.addingTimeInterval(-14400), ended: now.addingTimeInterval(-14378), mode: "dry-run")
-        let t4 = TaskRecord(id: "5", title: "Book Thursday 3 pm with Sam", state: "stopped", started: now.addingTimeInterval(-90000), ended: now.addingTimeInterval(-89991), mode: "background")
+        (t1.model, t1.cost) = ("Claude Haiku", 0.004)
+        var t2 = TaskRecord(id: "7", title: "Rename the Q4 deck in Finder", state: "done", started: now.addingTimeInterval(-7200), ended: now.addingTimeInterval(-7186), mode: "background")
+        (t2.model, t2.cost) = ("Claude Haiku", 0.006)
+        var t3 = TaskRecord(id: "6", title: "Find the Kitehouse invoice in Mail", state: "done", started: now.addingTimeInterval(-14400), ended: now.addingTimeInterval(-14378), mode: "dry-run")
+        (t3.model, t3.cost) = ("Claude Sonnet", 0.052)
+        var t4 = TaskRecord(id: "5", title: "Book Thursday 3 pm with Sam", state: "stopped", started: now.addingTimeInterval(-90000), ended: now.addingTimeInterval(-89991), mode: "background")
+        (t4.model, t4.cost) = ("Claude Haiku", 0.011)
         s.tasks = [current, t1, t2, t3, t4]
+        s.spendUpdated(SpendUpdated(today: 0.42, cap: 5))
         return s
     }
 }
