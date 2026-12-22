@@ -214,9 +214,8 @@ extension OnboardingView {
                         if isStatic {
                             OBFieldLook(text: "Paste your \(chosen.name) key", placeholder: true)
                         } else {
-                            SecureField("Paste your \(chosen.name) key", text: $keyDraft.value)
-                                .textFieldStyle(.roundedBorder).font(.body)
-                                .onSubmit(checkAndSaveKey)
+                            CardField(prompt: "Paste your \(chosen.name) key", text: $keyDraft.value, secure: true, submit: checkAndSaveKey)
+                                .font(.body)
                         }
                     }
                     .obControl("\(chosen.name) API key", hint: "Checked with \(chosen.name), then saved to the login Keychain, never to a file. Return does this.")
@@ -271,9 +270,9 @@ extension OnboardingView {
                 } else if isStatic {
                     OBFieldLook(text: state.model, mono: true).frame(width: 220)
                 } else {
-                    TextField("Model", text: $state.model).font(.system(.body, design: .monospaced))
-                        .textFieldStyle(.roundedBorder).frame(width: 220)
-                        .onSubmit { state.applyBrainSettings() }  // as in Settings: a running brain picks it up
+                    // Return applies it, as in Settings: a running brain picks it up.
+                    CardField(prompt: "Model", text: $state.model, width: 220) { state.applyBrainSettings() }
+                        .font(.system(.body, design: .monospaced))
                 }
             }
             .obControl("Model name", hint: "The model id for \(chosen.name). The default is fine.")

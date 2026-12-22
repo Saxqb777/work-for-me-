@@ -187,7 +187,7 @@ enum Shots {
         ]
         (current.model, current.cost) = ("Claude Sonnet", 0.038)
         var t1 = TaskRecord(id: "8", title: "Search for Jev", state: "done", started: now.addingTimeInterval(-600), ended: now.addingTimeInterval(-591.6), mode: "background",
-                            notes: ["Typed Jev in Directory and pressed Search after the 3 s confirm. One result, Jev Lindqvist."])
+                            notes: ["Typed Jev in Directory and pressed Search after your OK. One result, Jev Lindqvist."])
         t1.steps = [
             step("a1", "click 712 116", "Clicked the search field", .done, [90, 40, 610, 120, 180, 100]),
             step("a2", "type \"Jev\"", "Typed into the field", .done, [80, 40, 430, 90, 120, 80]),
