@@ -58,7 +58,9 @@ struct CommandBarView: View {
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel(heard.map { "Heard: \($0)" } ?? "Listening")
                 } else {
-                    TextField("", text: $state.draft, prompt: Text("Type a job for it to do").foregroundColor(P.ink3))
+                    // A long job wraps to a second line; Return still sends it.
+                    TextField("", text: $state.draft, prompt: Text("Type a job for it to do").foregroundColor(P.ink3), axis: .vertical)
+                        .lineLimit(1...2)
                         .textFieldStyle(.plain)
                         .font(Theme.Fonts.ticket(size: 19))
                         .foregroundStyle(P.ink)
@@ -67,7 +69,7 @@ struct CommandBarView: View {
                         .accessibilityLabel("Job")
                 }
             }
-            .padding(.leading, 16)
+            .padding(.leading, 16).padding(.trailing, 12)
             HStack(spacing: 8) {
                 mic
                 if !state.listening && !state.draft.trimmingCharacters(in: .whitespaces).isEmpty {

@@ -6,6 +6,22 @@ extension LocalSpeechModel {
     public var isDefault: Bool { id == Self.defaultID }
 }
 
+/// Speech to text in the cloud. Claude and most models cannot listen to
+/// sound, so a key for the model is not a way to be heard.
+public enum CloudSpeech {
+    /// The company that turns speech into text with the saved keys, by the
+    /// brain's own rule (cli.serve_notes): OpenAI, or DeepSeek when it is the
+    /// model. nil: no saved key can, so talking needs a model on this Mac.
+    public static func company(provider name: String, keySaved: (String) -> Bool) -> String? {
+        if keySaved("OPENAI_API_KEY") { return "OpenAI" }
+        let p = BrainLaunch.provider(named: name)
+        return p.vendor == "deepseek" && p.keyAccount.map(keySaved) == true ? p.name : nil
+    }
+
+    /// Shown where the talk keys are, while nothing can hear.
+    public static let missing = "To talk to it, download a speech model. It is free and runs on this Mac. Typing works without one."
+}
+
 /// The on-device speech model installer as a pure state machine: one model
 /// at a time, fed by the lines of `workforme speech-model` (status, install).
 /// Nothing is downloaded until the user picks a model; a download that

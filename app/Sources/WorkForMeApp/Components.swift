@@ -267,14 +267,28 @@ struct CardField: View {
     let prompt: String
     @Binding var text: String
     var width: CGFloat?
+    var secure = false
     var submit: () -> Void = {}
+    @FocusState private var focused: Bool
     var body: some View {
-        TextField(prompt, text: $text, prompt: Text(verbatim: prompt))
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .multilineTextAlignment(.leading)
-            .frame(width: width)
-            .onSubmit(submit)
+        Group {
+            if secure {
+                SecureField(prompt, text: $text, prompt: Text(verbatim: prompt).foregroundColor(P.ink3))
+            } else {
+                TextField(prompt, text: $text, prompt: Text(verbatim: prompt).foregroundColor(P.ink3))
+            }
+        }
+        .labelsHidden()
+        .textFieldStyle(.plain)  // the system's bezel turns brown on carbon paper
+        .foregroundStyle(P.ink)
+        .multilineTextAlignment(.leading)
+        .focused($focused)
+        .padding(.horizontal, 8).frame(minHeight: 26)
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .stroke(focused ? P.canopy : P.hairlineStrong, lineWidth: focused ? 1.5 : 0.5))
+        .frame(width: width)
+        .onSubmit(submit)
     }
 }
 

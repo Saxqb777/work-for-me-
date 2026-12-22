@@ -132,14 +132,16 @@ public enum Disclosure {
     /// The first-run screen, shown once before any frame is sent. With
     /// `voiceLocal`, speech becomes text on this Mac and the voice is not sent.
     /// With memory on (the default) it also says what memory sends.
-    public static func firstRun(recipients: [String], voiceLocal: Bool = false, memoryOn: Bool = false) -> String {
+    /// `voiceSent` is false while nothing can hear (`CloudSpeech`): no company gets a voice then.
+    public static func firstRun(recipients: [String], voiceLocal: Bool = false, voiceSent: Bool = true,
+                                memoryOn: Bool = false) -> String {
         guard !recipients.isEmpty else {
             let base = "Work For Me reads your screen, your voice and the text of the app you are using on this Mac only, while it is running."
             return memoryOn ? base + " " + memoryLocal : base
         }
         let base = voiceLocal
             ? "Work For Me sends your screen and the text of the app you are using to \(list(recipients)), while it is running. Your voice stays on this Mac."
-            : "Work For Me sends your screen, your voice and the text of the app you are using to \(list(recipients)), while it is running."
+            : "Work For Me sends your screen\(voiceSent ? ", your voice" : "") and the text of the app you are using to \(list(recipients)), while it is running."
         return memoryOn ? base + " " + memorySent : base
     }
 
@@ -240,12 +242,12 @@ public enum Disclosure {
     /// The indicator sentence (tooltip, popover, Settings): what is sent, and
     /// to whom; while idle, that it is shared only when you ask.
     public static func indicator(capture: CaptureMode, targetApp: String?, recipients: [String], active: Bool = true,
-                                 voiceLocal: Bool = false) -> String {
+                                 voiceLocal: Bool = false, voiceSent: Bool = true) -> String {
         let stays = voiceLocal ? voiceStays : ""
         switch capture {
         case .screen:
             if recipients.isEmpty { return "Your screen, voice and app text stay on this Mac" }
-            if voiceLocal {
+            if voiceLocal || !voiceSent {
                 return active ? "Sending your screen and app text to \(list(recipients))\(stays)"
                     : "Shared with \(list(recipients)) when you ask: your screen and app text\(stays)"
             }

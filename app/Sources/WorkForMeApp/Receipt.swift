@@ -161,13 +161,23 @@ struct ReceiptView: View {
             } else {
                 newJobButton
             }
-            HStack(spacing: 5) {
-                Text("Hold").font(T.caption).foregroundStyle(P.ink2)
-                Keycap(text: state.companion.talk.display)
-                Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
+            if state.cannotHear {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(CloudSpeech.missing).font(T.caption).foregroundStyle(P.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Set up") { openSettings(.voice) }.buttonStyle(LinkButton())
+                        .accessibilityLabel("Set up talking")
+                }
+            } else {
+                HStack(spacing: 5) {
+                    Text("Hold").font(T.caption).foregroundStyle(P.ink2)
+                    Keycap(text: state.companion.talk.display)
+                    Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Hold \(state.companion.talk.words) to talk, from any app")
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Hold \(state.companion.talk.words) to talk, from any app")
             if state.status == .connected { sending }
         }
     }

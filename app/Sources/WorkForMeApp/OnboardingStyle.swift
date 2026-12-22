@@ -296,7 +296,8 @@ struct OBKeycap: View {
     let text: String
     var small = false
     var body: some View {
-        Text(text).font(.system(small ? .callout : .title3, design: .monospaced, weight: .semibold)).foregroundStyle(OB.ink)
+        Text(text).font(.system(small ? .callout : .title3, weight: .semibold)).tracking(0.5).foregroundStyle(OB.ink)
+            .lineLimit(1).fixedSize()
             .padding(.horizontal, small ? 7 : 12).frame(minWidth: small ? 32 : 44, minHeight: small ? 26 : 40)
             .background(RoundedRectangle(cornerRadius: 5).fill(OB.surface))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(OB.line, lineWidth: 1))

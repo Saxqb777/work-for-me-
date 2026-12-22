@@ -35,14 +35,14 @@ shot_window() {  # name theme
 
 if [ "$WHAT" = overlay ] || [ "$WHAT" = all ]; then
   # Only the ink circle and its step tag are drawn on screen now.
-  shot_overlay working light 1.05
+  shot_overlay working light 1.9
   shot_overlay waiting light 2.4
   shot_overlay waiting dark 2.4
 fi
 if [ "$WHAT" = windows ] || [ "$WHAT" = all ]; then
   for theme in light dark; do
-    for w in bar bar-listening receipt receipt-job receipt-ok receipt-demo \
-             jobs jobs-scheduled jobs-people jobs-routines jobs-apps jobs-browser jobs-phone jobs-settings jobs-settings-models jobs-settings-safety \
+    for w in bar bar-listening receipt receipt-voice receipt-job receipt-ok receipt-demo \
+             jobs jobs-scheduled jobs-people jobs-routines jobs-apps jobs-browser jobs-phone jobs-settings jobs-settings-models jobs-settings-safety jobs-settings-voice \
              onboarding onboarding-share onboarding-permissions onboarding-voice onboarding-practice disclosure; do
       shot_window "$w" "$theme"
     done

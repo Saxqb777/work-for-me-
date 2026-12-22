@@ -195,18 +195,18 @@ The on-device Canary model uses this setting for English (`en`), French (`fr`), 
 
 If screen capture cannot start, the overlay says why. Check Screen Recording for Work For Me under System Settings > Privacy & Security; after granting it, quit and reopen Work For Me, since macOS applies the permission only to a new launch. In Private mode, select an app and keep its window visible on the current desktop, then reconnect. Private mode never falls back to sharing your whole display.
 
-**Four modes.** Pick one in the popover.
+**Four modes.** Pick one in Settings > General. The rest of this manual uses the short names in brackets.
 
 | Mode | What it does | Your pointer | When you touch the mouse or keyboard |
 |---|---|---|---|
-| Dry-run | Plans the input and shows the companion at the target. Posts nothing. | untouched | the current command stops |
-| Background (app default) | Acts in the app it is working on through Accessibility (press, focus, insert text), else sends input to that app only. Another app can stay in front. | never moves | nothing: keep working in other apps |
-| Drive | Uses the real mouse and keyboard, like a person. Needs "Allow Drive mode" in Settings. | moves | you take over: the command stops and held keys and buttons are released |
-| Guide | Answers "how do I...?" out loud, then flies the companion to the right spot with a label and can circle, highlight or draw an arrow. Never clicks or types: the app refuses every acting command in this mode. | never moves | nothing: you are meant to follow along |
+| Practice (Dry-run) | Plans the input and shows the companion at the target. Posts nothing. | untouched | the current command stops |
+| Do it (Background, the default) | Acts in the app it is working on through Accessibility (press, focus, insert text), else sends input to that app only. Another app can stay in front. | never moves | nothing: keep working in other apps |
+| Use my mouse (Drive) | Uses the real mouse and keyboard, like a person. Needs its own switch in Settings. | moves | you take over: the command stops and held keys and buttons are released |
+| Show me (Guide) | Answers "how do I...?" out loud, then flies the companion to the right spot with a label and can circle, highlight or draw an arrow. Never clicks or types: the app refuses every acting command in this mode. | never moves | nothing: you are meant to follow along |
 
 In Drive and Dry-run, moving the mouse or typing can interrupt a request while the model is still planning. Use the confirmation prompt normally when Work For Me asks for approval.
 
-In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a countdown pill with Cancel and Now:
+In every mode, **Esc twice** within one second stops everything. Actions that need your confirmation show a countdown pill with Cancel and Now. It waits up to 60 seconds (Settings > Safety), and no answer means no:
 
 The companion shows what Work For Me is doing at a glance:
 
@@ -272,7 +272,8 @@ Run `workforme serve` with the app connected and the MCP server drives the app t
 |---|---|
 | `openai:<model>` | OpenAI Responses API, streamed |
 | `openai-realtime:<model>` | OpenAI Realtime over WebSocket |
-| `anthropic:<model>` | Anthropic Messages API, streamed |
+| `anthropic:auto` | Claude, picked by the job (the default). A small job starts on Haiku, a chain across apps on Sonnet; a step that fails twice in a row moves the rest of the job up one model, to Opus at most |
+| `anthropic:<model>` | Anthropic Messages API, streamed, always that model |
 | `gemini:<model>` | Google Gemini, streamed |
 | `gemini-live:<model>` | Gemini Live API (audio and frames in) |
 | `gemini-computer-use:<model>` | Gemini Computer Use, actions converted to commands |
@@ -282,6 +283,8 @@ Run `workforme serve` with the app connected and the MCP server drives the app t
 | `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. In the app: Settings > Models > Use my ChatGPT plan |
 
 Decision models (`--decider`): `openai:gpt-6-luna` (OpenAI Decisions API), `structured:<provider string>` (JSON answers from any provider above), `jev` (TypeSafe), `jev:openrouter:typesafe/jev-1.14` (Jev through OpenRouter's Decisions API, same OpenRouter key as the planner), `nemotron` (NVIDIA Nemotron 3.5 Decision 8B on your own vLLM or SGLang server, no key, text only: frames are not sent, the safety gate keeps its offline check as a floor, a malformed or empty reply asks instead of running, and Live mode's `check` tool and MCP `decide` do not work; `WORKFORME_NEMOTRON_BASE_URL`, default `http://127.0.0.1:8000/v1`), `local` (offline heuristics, used when no key is set).
+
+**What Claude costs.** Work For Me prices every Claude reply from its token counts and the public price list, and keeps the day's total on your computer. `daily_cap_usd` in the config (Settings > Models in the app, default 5, 0 for no cap) is where a job stops before its next step and asks if it should go on. Other providers are not priced or capped. It is an estimate: set a monthly spend limit in the Claude Console as well.
 
 With `run --voice`, Work For Me keeps listening if speech-to-text fails or the decision model cannot tell whether you were addressing it. While waiting for the first request, it reports each kind of failure once and points you to `--stt` or `--decider`.
 

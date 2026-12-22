@@ -19,7 +19,7 @@ screen as before.
 
 ## Pair it (once per browser)
 
-1. Make a code. In Work For Me: Settings, Browser, Pair. Or in Terminal:
+1. Make a code. In Work For Me: Jobs window, Browser, **Pair a browser**. Or in Terminal:
 
    ```bash
    workforme browser pair

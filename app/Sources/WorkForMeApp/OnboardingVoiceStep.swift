@@ -83,9 +83,17 @@ extension OnboardingView {
     }
 
     var speechNote: String {
-        state.speechModel.isEmpty
+        if state.cannotHear {
+            return "\(cannotListen) Download one of these to talk to it: free, and your voice stays on this Mac. Or continue, and type your jobs."
+        }
+        return state.speechModel.isEmpty
             ? "Nothing downloads until you pick a model. You can continue without one and pick it later in Settings > Voice."
             : "Your voice stays on this Mac. The text of what you say still goes to your model."
+    }
+
+    /// Why a key for the model is not enough to talk.
+    private var cannotListen: String {
+        state.provider == "Anthropic" ? "Claude reads and sees, but can't listen." : "Your model needs help to listen."
     }
 
     func speechRow(_ m: LocalSpeechModel) -> some View {
@@ -149,20 +157,24 @@ extension OnboardingView {
     }
 
     var cloudRow: some View {
-        let on = state.speechModel.isEmpty
+        let on = state.speechModel.isEmpty && !state.cannotHear
+        let who = CloudSpeech.company(provider: state.provider, keySaved: state.keyIsSaved)
         return HStack(spacing: 12) {
             Image(systemName: on ? "checkmark.circle.fill" : "cloud")
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(on ? OB.accentText : OB.ink2)
                 .frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Cloud").font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                Text("No download. Your voice goes with your request, to the companies you agreed to.")
+                Text(who.map { "No download. Your voice goes to \($0) to become text." }
+                    ?? "Needs an OpenAI key, saved in Settings > Models.")
                     .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             if on {
                 OBStatusTag(on: true, onText: "In use").obLabel("Cloud speech to text: in use")
+            } else if who == nil {
+                OBStatusTag(on: false, offText: "Needs a key").obLabel("Cloud speech to text: needs an OpenAI key")
             } else {
                 Button("Use") { state.speechModel = "" }
                     .buttonStyle(OBSecondaryButton())

@@ -279,8 +279,7 @@ struct SettingsView: View {
                     }
                 } else {
                     HStack {
-                        SecureField("Paste the key", text: $keyDraft.value, prompt: Text("Paste the key"))
-                            .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                        CardField(prompt: "Paste the key", text: $keyDraft.value, secure: true)
                         Button("Save") {
                             if keyDraft.save(using: { KeychainStore.save($0, account: keyAccount) }) {
                                 state.keySaved(account: keyAccount)

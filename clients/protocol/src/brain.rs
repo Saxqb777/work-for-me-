@@ -60,6 +60,10 @@ pub struct SessionCreate {
     pub capture: Option<Capture>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmations: Option<bool>,
+    /// US dollars of Claude use a day before the next step asks first; 0 is
+    /// no cap. Absent: the brain's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_cap_usd: Option<f64>,
     /// Absent: the brain assumes its own OS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<Platform>,

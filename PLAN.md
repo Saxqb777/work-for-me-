@@ -61,18 +61,24 @@ You hand it a job; it works through the job like a carbon-copy work ticket.
 Status: [ ] not started, [~] in progress, [x] done and tested.
 
 - [x] Base: import, rename to Work For Me, Mac DMG build in CI
-- [~] New UI in the work-order style (palette, ticket, ink loop, OK prompt,
-      icons, fonts done; feature settings panes next)
-- [ ] Speed: prompt caching (Claude), start planning on partial speech,
+- [~] New UI in the work-order style: command bar, job receipt, ink circle,
+      Jobs window, Settings, onboarding (final screenshot check in progress)
+- [x] Speed: prompt caching (Claude), start planning on partial speech,
       smarter end of speech, skip the safety model for clearly safe clicks
-- [ ] Act through apps directly (AppleScript, Shortcuts, URL schemes)
-- [ ] Skill packs (Gmail, Slack, Excel and more)
-- [ ] Direct browser control (read and act on the page, not pixels)
-- [ ] Memory: people, preferences, past tasks ("email John" knows which John)
-- [ ] Teach mode: do it once, it repeats it with new values
-- [ ] Scheduled tasks (off by default)
-- [ ] Undo recent actions
-- [ ] Phone remote (off by default, home Wi-Fi only, pairing code)
+- [x] Act through apps directly (AppleScript, Shortcuts, URL schemes)
+- [x] Skill packs (Gmail, Slack, Excel and more)
+- [x] Direct browser control (read and act on the page, not pixels)
+- [x] Memory: people, preferences, past tasks ("email John" knows which John)
+- [x] Teach mode: do it once, it repeats it with new values
+- [x] Scheduled tasks (off by default)
+- [x] Undo recent actions
+- [x] Phone remote (off by default, home Wi-Fi only, pairing code)
+- [x] Claude (Auto): Haiku for small jobs, Sonnet for chains, one model up when
+      a step fails twice. Cost on each receipt, $5 daily cap that asks first.
+
+"Tested" means the automated tests, with stand-ins for the AI. Nothing has run
+against the real Claude API yet, so caching, Auto and the costs still need one
+live check with the owner's key.
 
 Safety stays: it asks before sending, deleting, paying or typing passwords;
 Esc twice stops everything.
@@ -90,3 +96,11 @@ Esc twice stops everything.
 - 2026-12-16: new look (work order) pushed; the Mac DMG built green on the
   base. Five feature streams run in parallel worktrees (`wt/speed`,
   `wt/actions`, `wt/browser`, `wt/memory`, `wt/schedules`), merged when done.
+- 2026-12-22: merged the five feature streams. Claude (Auto), costs and the
+  daily cap added (`brain/route.py`, `spend.py`, `decide/claude.py`,
+  `WorkForMeCore/Spend.swift`). A question now waits 60 seconds for an OK (it
+  was 3, too short for "stop before the send"). Chains get 30 turns and 10
+  minutes.
+- Later: the Rust line parser lacks `action`; "Clear memory" should also clear
+  people; a setting for which Shortcuts may run; a Mac notification when a
+  scheduled job waits for an OK.

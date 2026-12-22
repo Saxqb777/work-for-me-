@@ -29,11 +29,15 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "receipt", "receipt-job", "receipt-ok", "receipt-demo":
+        case "receipt", "receipt-voice", "receipt-job", "receipt-ok", "receipt-demo":
             switch name {
             case "receipt":  // idle: no job in hand, recent jobs below
                 state.tasks.removeAll { $0.state == "active" }
                 state.label = .idle
+            case "receipt-voice":  // a Claude key and no way to hear yet
+                state.tasks.removeAll { $0.state == "active" }
+                state.label = .idle
+                state.brainReportsVoiceLocal = nil
             case "receipt-job":
                 state.label = .working
                 state.tasks[0].steps[2].status = .active
@@ -70,11 +74,13 @@ enum Shots {
             sel.tab = tab
             if let pane = SettingsView.Pane.allCases.first(where: { name == "jobs-settings-" + $0.rawValue.lowercased() }) {
                 sel.settings = pane
+                if pane == .voice { state.brainReportsVoiceLocal = nil }
             }
             w = JobsWindow.make(state: state, selection: sel)
         case _ where name == "onboarding" || name.hasPrefix("onboarding-"):
             // onboarding (agent), onboarding-share, -permissions, -voice, -practice (old names still work)
             let step = OnboardingRender.step(named: String(name.dropFirst("onboarding".count).drop { $0 == "-" }))
+            state.brainReportsVoiceLocal = nil  // nothing set up yet
             w = AppWindows.make("onboarding", state: state)
             w.contentViewController = NSHostingController(rootView: OnboardingView(state: state, flow: .walked(to: step)))
             w.titlebarAppearsTransparent = true
@@ -156,7 +162,9 @@ enum Shots {
     /// Sample tasks shaped like the design mock. Never saved to disk.
     static func sample() -> AppState {
         let s = AppState.shared
-        s.keyIsSaved = { _ in true }  // the sample has a working model: no Keychain read, no offer
+        // A Claude key, and speech turned into text on this Mac: no Keychain read, no offer.
+        s.keyIsSaved = { $0 == "ANTHROPIC_API_KEY" }
+        s.brainReportsVoiceLocal = true
         s.chatgptSignIn = .missing  // and the Codex CLI is never run for a shot
         s.status = .connected
         s.label = .waiting

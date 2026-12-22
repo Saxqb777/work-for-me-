@@ -498,6 +498,14 @@ final class AppState: ObservableObject {
     /// company from the recipients. The setting alone never counts.
     var voiceStaysLocal: Bool { BrainLaunch.Voice.staysLocal(brainReported: brainReportsVoiceLocal) }
 
+    /// True while holding the talk keys can only fail: no model on this Mac
+    /// and no saved key that turns speech into text. Never said of a brain
+    /// someone else runs: it has its own keys.
+    var cannotHear: Bool {
+        autoStartBrain && !live && !voiceKeptLocal && !voiceStaysLocal
+            && CloudSpeech.company(provider: provider, keySaved: keyIsSaved) == nil
+    }
+
     /// "Voice stays on this Mac" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
     func setVoiceLocal(_ on: Bool) {
@@ -535,7 +543,7 @@ final class AppState: ObservableObject {
     }
 
     var disclosureText: String {
-        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, memoryOn: companion.memoryEnabled)
+        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, voiceSent: !cannotHear, memoryOn: companion.memoryEnabled)
     }
 
     /// The app Private mode shares, nil when none is picked.
@@ -548,7 +556,7 @@ final class AppState: ObservableObject {
     /// The streaming indicator line, while connected.
     var sendingText: String {
         Disclosure.indicator(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
-                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal)
+                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal, voiceSent: !cannotHear)
     }
 
     /// Apps Private mode can share: running apps with a Dock icon, not Work For Me.

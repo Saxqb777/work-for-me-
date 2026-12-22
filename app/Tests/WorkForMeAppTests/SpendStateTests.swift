@@ -84,3 +84,23 @@ struct DailyCapTests {
         #expect(state.todaysSpend == 0.42)
     }
 }
+
+@MainActor
+struct HearingTests {
+    @Test func aClaudeKeyAloneAsksForASpeechModel() {
+        let state = onboardingState()
+        state.provider = "Anthropic"
+        state.autoStartBrain = true
+        state.keyIsSaved = { $0 == "ANTHROPIC_API_KEY" }
+        #expect(state.cannotHear && !state.disclosureText.contains("your voice"))
+
+        state.brainReportsVoiceLocal = true  // a model on this Mac does it
+        #expect(!state.cannotHear)
+        state.brainReportsVoiceLocal = nil
+        state.keyIsSaved = { _ in true }  // OpenAI does it
+        #expect(!state.cannotHear && state.disclosureText.contains("your voice"))
+        state.keyIsSaved = { _ in false }
+        state.autoStartBrain = false  // someone else's brain has its own keys
+        #expect(!state.cannotHear)
+    }
+}

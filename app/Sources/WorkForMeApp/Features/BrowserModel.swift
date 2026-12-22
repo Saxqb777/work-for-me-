@@ -76,33 +76,26 @@ final class BrowserModel: ObservableObject {
 
     private func run(_ arguments: [String]) {
         guard !working else { return }
-        guard let cmd = try? BrainLaunch.pythonCommand(
-            arguments, install: BrainProcess.readInstall(), bundlePath: appPath,
-            uvCandidates: BrainProcess.uvCandidates, exists: { FileManager.default.fileExists(atPath: $0) })
-        else {
-            error = BrainLaunch.notInstalledMessage
-            return
-        }
         working = true
-        let runner = UpdateCheck.Runner(command: cmd)
-        work.async { [weak self] in
-            let got = runner.run(arguments, timeout: 30).flatMap(BrowserLink.parse)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.working = false
-                guard let got else {
-                    self.error = "The brain did not answer. Try again in a moment."
-                    return
-                }
-                self.answer = got
-                self.error = got.ok ? nil : got.error
-                // A new code replaces the old one; no code waiting means none to show.
-                if let code = got.code {
-                    self.code = code
-                } else if got.pairing == nil {
-                    self.code = nil
-                }
+        let started = BrainCLI.run(arguments, as: BrowserLink.Answer.self, appPath: appPath, queue: work) { [weak self] got in
+            guard let self else { return }
+            self.working = false
+            guard let got else {
+                self.error = BrainCLI.noAnswer
+                return
             }
+            self.answer = got
+            self.error = got.ok ? nil : got.error
+            // A new code replaces the old one; no code waiting means none to show.
+            if let code = got.code {
+                self.code = code
+            } else if got.pairing == nil {
+                self.code = nil
+            }
+        }
+        if !started {
+            working = false
+            error = BrainLaunch.notInstalledMessage
         }
     }
 }
