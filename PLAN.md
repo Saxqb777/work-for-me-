@@ -61,8 +61,8 @@ You hand it a job; it works through the job like a carbon-copy work ticket.
 Status: [ ] not started, [~] in progress, [x] done and tested.
 
 - [x] Base: import, rename to Work For Me, Mac DMG build in CI
-- [~] New UI in the work-order style: command bar, job receipt, ink circle,
-      Jobs window, Settings, onboarding (final screenshot check in progress)
+- [x] New UI in the work-order style: command bar, job receipt, ink circle,
+      Jobs window, Settings, onboarding (screenshots checked, light and dark)
 - [x] Speed: prompt caching (Claude), start planning on partial speech,
       smarter end of speech, skip the safety model for clearly safe clicks
 - [x] Act through apps directly (AppleScript, Shortcuts, URL schemes)
@@ -75,9 +75,10 @@ Status: [ ] not started, [~] in progress, [x] done and tested.
 - [x] Phone remote (off by default, home Wi-Fi only, pairing code)
 - [x] Claude (Auto): Haiku for small jobs, Sonnet for chains, one model up when
       a step fails twice. Cost on each receipt, $5 daily cap that asks first.
-- [~] One switch instead of hold-to-talk: on, it listens and does what is said;
+- [x] One switch instead of hold-to-talk: on, it listens and does what is said;
       off, it sleeps with the microphone closed. Always off at launch. Needs the
-      speech model on the Mac (Swift tests and screenshots run in CI)
+      speech model on the Mac. Tested with stand-ins for the microphone, not
+      yet with a real one
 - [x] No constant asking: in the owner's own jobs only paying, deleting,
       passwords, and sending or closing something they did not ask for
 
