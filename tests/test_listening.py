@@ -115,6 +115,14 @@ async def events(ws, seconds):
     return out
 
 
+async def new_picture(ws):
+    """After a stop the next job waits for a picture taken later. The app
+    sends one every second; here a tick of the coarsest clock (Windows: 16 ms)
+    is enough."""
+    await asyncio.sleep(0.05)
+    await ws.send(frame(seq=18))
+
+
 def kinds(evs):
     return [e["type"] for e in evs]
 
@@ -277,7 +285,7 @@ def test_stop_ends_the_job_and_it_still_listens(setup):
             await until(ws, "computer.commands")
             await mic.say()
             await until(ws, "task.updated", title="Read the chat.", state="stopped")
-            await ws.send(frame(seq=18))  # after a stop the next job waits for a new picture
+            await new_picture(ws)
             await mic.say()
             await until(ws, "task.updated", title="Write a note.", state="done")
 
@@ -295,7 +303,7 @@ def test_the_receipts_stop_ends_the_job_and_it_still_listens(setup):
             await until(ws, "computer.label.updated", label="Paused")
             await until(ws, "computer.label.updated", label="Listening")
             assert s.listening.on
-            await ws.send(frame(seq=18))
+            await new_picture(ws)
             await mic.say()
             await until(ws, "task.updated", title="Write a note.", state="done")
 
