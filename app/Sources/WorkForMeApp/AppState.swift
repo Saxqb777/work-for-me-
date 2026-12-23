@@ -266,7 +266,7 @@ final class AppState: ObservableObject {
     var brainHealth: (Bool) -> Void = { _ in }
     /// The popover's "Download…" on the update note (set by the app delegate).
     var openUpdate: () -> Void = {}
-    /// "Voice stays on this Mac": speech-to-text on a local Whisper server (README: Voice that stays on your Mac).
+    /// "Use my own Whisper server": speech-to-text on a local Whisper server (MANUAL: Voice that stays on your Mac).
     @Published var voiceLocal: Bool { didSet { defaults.set(voiceLocal, forKey: "voiceLocal") } }
     /// Spoken language, ISO 639-1 ("" = detect).
     @Published var voiceLanguage: String { didSet { defaults.set(voiceLanguage, forKey: "voiceLanguage") } }
@@ -534,7 +534,7 @@ final class AppState: ObservableObject {
     /// Only Live sends the voice to a company.
     private var voiceSent: Bool { live || wantsLive }
 
-    /// "Voice stays on this Mac" turned on or off: Live streams the microphone
+    /// "Use my own Whisper server" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
     func setVoiceLocal(_ on: Bool) {
         voiceLocal = on
@@ -1134,7 +1134,7 @@ final class AppState: ObservableObject {
         // this Mac (the brain refuses it too), before asking for any consent.
         if voiceKeptLocal || voiceStaysLocal {
             wantsLive = false
-            overlay.model.showError("Voice stays on this Mac: Live is off")
+            overlay.model.showError("Your Whisper server is on: Live is off")
             return
         }
         // The Live model's company must be in what the user accepted; if it

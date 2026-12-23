@@ -258,12 +258,15 @@ class BrowserStore:
                 found = d
         return found
 
-    def version(self) -> int:
-        """Changes whenever the file does (0: no file yet)."""
+    def version(self) -> tuple[int, ...]:
+        """Changes whenever the file does (empty: no file yet). Every write
+        replaces the file, so the file's own number and size tell apart two
+        writes within one tick of the clock (about 16 ms on Windows)."""
         try:
-            return self.path.stat().st_mtime_ns
+            st = self.path.stat()
         except OSError:
-            return 0
+            return ()
+        return st.st_mtime_ns, st.st_ino, st.st_size
 
     def paired(self, device_id: str, token_hash: str) -> bool:
         """This device is still paired with this token (not unpaired since)."""

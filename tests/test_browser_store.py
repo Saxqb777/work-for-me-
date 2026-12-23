@@ -92,6 +92,15 @@ def test_repairing_replaces_the_device_and_unpair_revokes(tmp_path):
     assert s.unpair() == 1 and s.status()["devices"] == []
 
 
+def test_two_changes_in_one_clock_tick_are_both_seen(tmp_path):
+    s = make(tmp_path)
+    token = s.pair(s.start_pairing()[0], EXT, "one")
+    version, tick = s.version(), s.path.stat().st_mtime_ns
+    assert s.unpair(s.check_token(token, EXT).id) == 1
+    os.utime(s.path, ns=(tick, tick))
+    assert s.version() != version
+
+
 def test_at_most_max_devices(tmp_path):
     s = make(tmp_path)
     for i in range(MAX_DEVICES):

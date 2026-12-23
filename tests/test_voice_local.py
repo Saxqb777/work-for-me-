@@ -617,7 +617,7 @@ def test_translated_quick_starts_match_the_product(code):
     import re
 
     text = (I18N / f"{code}.md").read_text()
-    assert f"--stt-language {code}" in text and "Voice stays on this Mac" in text
+    assert f"--stt-language {code}" in text and "Use my own Whisper server" in text
     assert "Settings > Voice > Language >" in text and "(../voice.md)" in text and "Esc" in text
     assert "make app" in text and "dry run" in text
     request = re.search(r'--text "([^"]+)"', text).group(1)

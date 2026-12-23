@@ -141,7 +141,7 @@ struct SettingsView: View {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before anything I didn't ask for that can't be undone")
-                    Text("Saying \u{201C}send it\u{201D} is your OK to send. Paying, deleting and passwords ask once, and you can just say yes. Opening, clicking, typing and saving never ask. Off: it never asks at all.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Saying \u{201C}send it\u{201D} is your OK to send. Paying, deleting and passwords ask once, and you can just say yes. Opening, clicking, typing and saving never ask. Off: it asks only before closing something you didn\u{2019}t mention.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Stepper(value: $state.countdown, in: 5...60, step: 5) {
@@ -423,8 +423,8 @@ struct SettingsView: View {
             Section(header: FormHeader("Speech to text")) {
                 Toggle(isOn: Binding(get: { state.voiceLocal }, set: { on in state.setVoiceLocal(on) })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Voice stays on this Mac")
-                        Text("Your speech is turned into text by a Whisper server on this Mac (\(BrainLaunch.Voice.localURL)), never sent to a cloud service. The text of your request still goes to the model you picked. Live mode stays off while this is on, because it streams your voice to its model. Set up the server once: the README section Voice that stays on your Mac.")
+                        Text("Use my own Whisper server")
+                        Text("Only if you run one on this Mac, at \(BrainLaunch.Voice.localURL). Everyone else: leave it off and download a speech model below. Your voice stays on this Mac either way. Live is off while this is on, because it streams your voice to its model.")
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
