@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installMenu()
         u.start()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = StatusIcon.image(running: false)
+        item.button?.image = StatusIcon.image(on: false, working: false)
         item.button?.target = self
         item.button?.action = #selector(statusClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -105,6 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.receipt.hideSoon(after: 12)
         }
 
+        state.openVoiceSettings = { [weak self] in
+            self?.jobsTab.settings = .voice
+            self?.openJobs(.settings)
+        }
+
         state.overlay.model.visible = state.showBuddy
         state.overlay.model.followPointer = false  // nothing follows the pointer any more
         state.overlay.show()
@@ -114,20 +119,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
             }
-        // Holding the talk shortcut shows the bar with what it hears, without
-        // taking the keyboard from the app you are in.
-        listeningObserver = state.$listening.removeDuplicates().dropFirst().sink { [weak self] on in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if on {
-                    self.bar.show(listening: true)
-                } else {
-                    self.bar.listeningEnded()
-                    self.receipt.show(pinned: false)
-                    self.receipt.hideSoon(after: 12)
+        // On, off, and what it hears show on the receipt for a moment; it
+        // never takes the keyboard from the app you are in.
+        listeningObserver = state.$listening.removeDuplicates().dropFirst().map { $0 ? 6.0 : 2.5 }
+            .merge(with: state.$heard.compactMap { $0 }.map { _ in 6.0 })
+            .sink { [weak self] seconds in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.receipt.show(pinned: self.receipt.pinned)
+                    self.receipt.hideSoon(after: seconds)
                 }
             }
-        }
+        watchTheScreen()
         state.showDisclosure = { [weak self] in
             guard let self, self.windows["onboarding"]?.isVisible != true else { return }
             self.show("disclosure")
@@ -140,6 +143,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // or without a key is offered the ChatGPT plan without opening Settings.
         if state.modelOffer != nil { state.checkChatGPTPlan() }
         if !state.onboarded { show("onboarding") } else { state.connect() }
+    }
+
+    /// Nobody is there to talk to it once the Mac is locked, asleep or in
+    /// another user's hands: it goes off. When only the screen went dark, a
+    /// job in hand finishes first.
+    func watchTheScreen() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.state.switchOff() }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil,
+                                                            queue: .main) { [weak self] _ in self?.state.switchOff() }
+        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil,
+                              queue: .main) { [weak self] _ in self?.state.screenWentDark() }
+        workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil,
+                              queue: .main) { [weak self] _ in self?.state.screenIsBack() }
     }
 
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
@@ -169,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SystemShortcuts.holds(s, symbolicHotKeys: AppState.symbolicHotKeys, keyboardSources: AppState.keyboardSources)
     }
 
-    /// Talk (hold), open the command bar, and the optional extra stop
+    /// The switch, open the command bar, and the optional extra stop
     /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
         hotkey = nil
@@ -179,12 +198,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
         let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.state.startListening() },
-                       up: { [weak self] in self?.state.stopListening() })
+                       down: { [weak self] in self?.toggleSwitch() }, up: {})
         if h.registered { hotkey = h } else { taken.append(talk.display) }
         if let stop = state.companion.stop {
             let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
-                           down: { [weak self] in self?.state.stop() }, up: {})
+                           down: { [weak self] in self?.state.stopEverything() }, up: {})
             if s.registered { stopHotkey = s } else { taken.append(stop.display) }
         }
         // The open shortcut: refused when it is the talk or stop shortcut, or
@@ -215,30 +233,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SecureFieldMask.restoreManualAccessibility()  // Electron apps and browsers go back as they were
     }
 
-    /// "Screen → OpenAI" next to the icon while frames stream, with the full
-    /// sentence as tooltip and accessibility label; the bare icon otherwise.
+    /// On or off, by click or shortcut. Before the setup is done, the setup.
+    func toggleSwitch() {
+        if state.onboarded { state.toggleListening() } else { show("onboarding") }
+    }
+
+    /// Off: the empty loop alone. On: the filled loop and "Listening". While
+    /// a job sends the screen: a dot, and "Screen → Anthropic". The tooltip
+    /// and VoiceOver say the same in full.
     func refreshIndicator() {
         guard let item = statusItem, let b = item.button else { return }
         let activity = state.menuBarActivity
-        b.image = StatusIcon.image(running: activity.isActive)
+        let on = activity.microphoneOpen
+        let connected = state.status == .connected
+        b.image = StatusIcon.image(on: on, working: activity.isActive)
+        let title = connected && activity.isActive ? state.menuBarTitle : on ? (connected ? "Listening" : "Starting") : ""
+        item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        b.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        b.title = title.isEmpty ? "" : " " + title
+        let key = state.companion.talk.display
+        let sends = connected ? state.sendingText : "Not sending anything"
+        let what = on ? "On: just talk. Click or press \(key) to switch it off." : "Off. Click or press \(key) to switch it on, then just talk."
+        b.toolTip = "\(what)\n\(sends). Right-click for the menu."
         let label = activity.displayLabel
-        let word = label == .idle ? "" : ", \(label.word)"
-        if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
-            b.toolTip = "\(state.sendingText). Hold \(state.companion.talk.display) to talk."
-            b.setAccessibilityLabel("Work For Me\(word). \(state.sendingText)")
-        } else {
-            item.length = NSStatusItem.squareLength
-            b.title = ""
-            b.imagePosition = .imageOnly
-            b.toolTip = "Work For Me: hold \(state.companion.talk.display) to talk. Not sending anything."
-            b.setAccessibilityLabel("Work For Me\(word)")
-        }
+        let doing = label == .idle || label == .listening ? "" : ", \(label.word)"
+        let position = on ? "on, listening" : "off"
+        b.setAccessibilityLabel("Work For Me, \(position)\(doing). \(sends)")
     }
 
-    /// Left click: the receipt (what it is doing, recent jobs). Right click: the menu.
+    /// Left click: the switch. Right click (or Control-click): the menu.
     @objc func statusClicked() {
         guard let b = statusItem?.button else { return }
         if let e = NSApp.currentEvent, e.type == .rightMouseUp || e.modifierFlags.contains(.control) {
@@ -246,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
             return
         }
-        receipt.toggle()
+        toggleSwitch()
     }
 
     /// Right-click (or Control-click) on the menu-bar icon.
@@ -266,6 +289,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             m.addItem(.separator())
         }
+        let turn = NSMenuItem(title: state.listening ? "Switch Off" : "Switch On", action: #selector(switchAction), keyEquivalent: "")
+        turn.target = self
+        m.addItem(turn)
+        let slip = NSMenuItem(title: "Show Receipt", action: #selector(showReceiptAction), keyEquivalent: "")
+        slip.target = self
+        m.addItem(slip)
+        m.addItem(.separator())
         let job = NSMenuItem(title: "New Job…", action: #selector(newJobAction), keyEquivalent: "")
         job.target = self
         m.addItem(job)
@@ -283,6 +313,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func openSettingsWindow() { openJobs(.settings) }
     @objc func openJobsWindow() { openJobs(.jobs) }
     @objc func newJobAction() { openCommandBox() }
+    @objc func switchAction() { toggleSwitch() }
+    /// What it is doing, and the last jobs. Stays until you click elsewhere.
+    @objc func showReceiptAction() { receipt.show(pinned: true) }
 
     /// The one Jobs window, on `tab`.
     func openJobs(_ tab: JobsTab) {
@@ -375,23 +408,31 @@ enum AppWindows {
 }
 
 /// Menu-bar icon: the hand-drawn ink loop, always a template image so it
-/// follows the menu bar's light or dark look. During a task or while the
-/// microphone is open, a filled dot sits inside the loop.
+/// follows the menu bar's light or dark look. Off it is empty, on it is
+/// filled in; a dot inside it means a job is running.
 enum StatusIcon {
-    static func image(running: Bool) -> NSImage {
+    static func image(on: Bool, working: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { _ in
-            let loop = InkLoop.path(center: CGPoint(x: 9, y: 9.3), rx: 7.0, ry: 5.4).cgPath
-            let p = NSBezierPath(cgPath: loop)
+            let center = CGPoint(x: 9, y: 9.3)
+            let dot = NSRect(x: 6.6, y: 6.9, width: 4.8, height: 4.8)
+            NSColor.black.set()
+            if on {
+                // One turn, so the ends of the loop do not cut holes in it;
+                // the dot is left out of the ink.
+                let ink = NSBezierPath(cgPath: InkLoop.path(center: center, rx: 7.0, ry: 5.4, turns: 1).cgPath)
+                ink.close()
+                if working { ink.append(NSBezierPath(ovalIn: dot)) }
+                ink.windingRule = .evenOdd
+                ink.fill()
+            } else if working {
+                NSBezierPath(ovalIn: dot).fill()
+            }
+            let p = NSBezierPath(cgPath: InkLoop.path(center: center, rx: 7.0, ry: 5.4).cgPath)
             p.lineWidth = 1.5
             p.lineCapStyle = .round
             p.lineJoinStyle = .round
-            NSColor.black.setStroke()
             p.stroke()
-            if running {
-                NSColor.black.setFill()
-                NSBezierPath(ovalIn: NSRect(x: 6.75, y: 7.05, width: 4.5, height: 4.5)).fill()
-            }
             return true
         }
         img.isTemplate = true
@@ -399,7 +440,7 @@ enum StatusIcon {
     }
 }
 
-/// Global hotkey with press and release (push to talk), via Carbon.
+/// Global hotkey with press and release, via Carbon.
 final class Hotkey {
     var ref: EventHotKeyRef?
     var handler: EventHandlerRef?

@@ -218,6 +218,13 @@ pub struct LiveStart {
     pub speak: Option<bool>,
 }
 
+/// The one switch: listen and act, or sleep.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ListenSet {
+    pub on: bool,
+}
+
 /// One row of the accessibility table. Role and names are untrusted app text.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
@@ -383,6 +390,7 @@ pub enum ClientEvent {
     FrameMeta(FrameMeta),
     LiveStart(LiveStart),
     LiveStop,
+    ListenSet(ListenSet),
     AxResult(AxResult),
     AxElements(AxElements),
     MemorySet(MemorySet),
@@ -421,6 +429,7 @@ impl ClientEvent {
             ev::FRAME_META => ClientEvent::FrameMeta(d(kind, data)?),
             ev::LIVE_START => ClientEvent::LiveStart(d(kind, data)?),
             ev::LIVE_STOP => d::<Empty>(kind, data).map(|_| ClientEvent::LiveStop)?,
+            ev::LISTEN_SET => ClientEvent::ListenSet(d(kind, data)?),
             ev::AX_RESULT => ClientEvent::AxResult(d(kind, data)?),
             ev::AX_ELEMENTS => ClientEvent::AxElements(d(kind, data)?),
             ev::MEMORY_SET => ClientEvent::MemorySet(d(kind, data)?),
@@ -448,6 +457,7 @@ impl ClientEvent {
             ClientEvent::FrameMeta(_) => ev::FRAME_META,
             ClientEvent::LiveStart(_) => ev::LIVE_START,
             ClientEvent::LiveStop => ev::LIVE_STOP,
+            ClientEvent::ListenSet(_) => ev::LISTEN_SET,
             ClientEvent::AxResult(_) => ev::AX_RESULT,
             ClientEvent::AxElements(_) => ev::AX_ELEMENTS,
             ClientEvent::MemorySet(_) => ev::MEMORY_SET,
@@ -570,6 +580,16 @@ pub struct LiveState {
     pub fps: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_rate: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ListenState {
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }

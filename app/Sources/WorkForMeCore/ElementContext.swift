@@ -106,6 +106,54 @@ public enum ElementContext {
         }
         return ""
     }
+
+    /// What a click on `n` presses: the words or the picture inside a button
+    /// belong to the button. `n` itself when no control is close around it.
+    public static func pressed<N: ContextNode>(_ n: N, controls: Set<String>, maxUp: Int = 4) -> N {
+        var p: N? = n
+        for _ in 0...maxUp {
+            guard let a = p, a.role != "AXWindow", a.role != "AXApplication" else { break }
+            if controls.contains(a.role) { return a }
+            p = a.parent
+        }
+        return n
+    }
+
+    /// The text inside a control that has no name of its own ("Send" in a
+    /// web page's button), capped.
+    public static func innerText<N: ContextNode>(_ n: N, maxNodes: Int = 12) -> String {
+        var parts: [String] = []
+        var stack = Array(n.children.reversed())
+        var seen = 0
+        while let c = stack.popLast(), seen < maxNodes {
+            seen += 1
+            if isSecure(role: c.role, subrole: c.subrole) { continue }
+            let own = [c.title, c.label, c.role == "AXStaticText" ? c.value ?? "" : ""].first { !$0.isEmpty } ?? ""
+            if own.isEmpty { stack.append(contentsOf: c.children.reversed()) } else { parts.append(own) }
+        }
+        return String(parts.joined(separator: " ").prefix(nameLimit))
+    }
+
+    /// What surrounds one element: its nearest named ancestor, the text of the
+    /// dialog it sits in and the open container (`layer`) around it. The same
+    /// rules as the walk from the window down.
+    public static func around<N: ContextNode>(_ n: N, maxDepth: Int = 32) -> (ancestor: String, dialog: String, layer: String?) {
+        var named = "", dialog = ""
+        var open = layer(role: n.role, subrole: n.subrole)
+        var p = n.parent
+        var depth = 0
+        while let a = p, depth < maxDepth, a.role != "AXApplication" {
+            depth += 1
+            let role = a.role, subrole = a.subrole
+            let own = a.title.isEmpty ? a.label : a.title
+            if named.isEmpty { named = ancestor(role: role, ownName: own, inherited: "") }
+            if open == nil { open = layer(role: role, subrole: subrole) }
+            if dialog.isEmpty, isDialog(role: role, subrole: subrole, title: own) { dialog = dialogText(of: a, title: own) }
+            if role == "AXWindow" { break }
+            p = a.parent
+        }
+        return (named, dialog, open)
+    }
 }
 
 /// A node of the accessibility tree as the context rules read it: AXNode

@@ -17,6 +17,9 @@ from workforme.decide.local import risky
 
 from test_gate_round3 import DELETE, FIELD, REPORT, SEARCH, el, lag, run
 
+# The strict rules: what they catch in a job that is not the user's own words.
+pytestmark = pytest.mark.usefixtures("not_the_users_job")
+
 UNKNOWN = "(the focused element is unknown)"
 
 

@@ -226,6 +226,7 @@ def risk_level(text: str, levels: int = 5) -> float:
 
 class LocalDecider:
     name = "local"
+    offline_risk = True  # its risk is the word list, not a look at the screen
 
     async def decide(
         self, questions: list[Question], *, text: str = "", images: Sequence[Frame] = (), state: dict | None = None

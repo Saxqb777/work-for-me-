@@ -162,3 +162,14 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
     yield
     if problems:
         pytest.fail("this test depends on the OS it runs on:\n  " + "\n  ".join(sorted(set(problems))))
+
+
+@pytest.fixture
+def not_the_users_job(monkeypatch):
+    """Run the test's jobs under the strict rules: as if an MCP client or a
+    model had written them, not the user (SafetyGate.own_job). What the
+    strict gate must catch is tested this way; the user's own jobs are in
+    test_own_jobs.py."""
+    from workforme.safety.gate import SafetyGate
+
+    monkeypatch.setattr(SafetyGate, "own_job", lambda self, words: None)

@@ -102,6 +102,48 @@ public enum AXSearch {
         return (a.localizedName, out)
     }
 
+    /// The control a click at `p` would press, for the brain's safety gate:
+    /// named like the elements above, with the dialog it sits in. A click on
+    /// the words or the picture inside a button is a click on that button. A
+    /// password field answers with its role only. Call it off the main thread.
+    static func element(of a: NSRunningApplication?, at p: CGPoint, mapping: Mapping?) -> AXElementInfo? {
+        guard let a, let m = mapping else { return nil }
+        SecureFieldMask.enableManualAccessibility(pid: a.processIdentifier)  // web content answers only when asked
+        let root = AXNode.application(pid: a.processIdentifier)
+        AXUIElementSetMessagingTimeout(root.element, 0.15)
+        guard let hit = root.elementOrDeepest(at: p) else { return nil }
+        return describe(ElementContext.pressed(hit, controls: controls), frame: { $0.frame }, mapping: m,
+                        attribute: { $0.string($1) }, identifier: { $0.identifier })
+    }
+
+    static let controls = AXNode.pressRoles.union(AXNode.textRoles)
+
+    static func describe<N: ContextNode>(_ n: N, frame: (N) -> CGRect?, mapping m: Mapping,
+                                         attribute: (N, String) -> String?, identifier: (N) -> String) -> AXElementInfo? {
+        let role = n.role
+        let f = frame(n) ?? .zero
+        let o = m.toShot(f.minX, f.minY)
+        let e = m.toShot(min(f.maxX, m.display.x + m.display.widthPt - 0.5), min(f.maxY, m.display.y + m.display.heightPt - 0.5))
+        let (x, y) = (o?.x ?? 0, o?.y ?? 0)
+        let (w, h) = (max(1, (e?.x ?? x + 1) - x), max(1, (e?.y ?? y + 1) - y))
+        if isSecure(role: role, subrole: n.subrole) {
+            return AXElementInfo(role: "AXSecureTextField", x: x, y: y, w: w, h: h)
+        }
+        let around = ElementContext.around(n)
+        let help = String((attribute(n, kAXHelpAttribute) ?? "").prefix(ElementContext.nameLimit))
+        let placeholder = attribute(n, "AXPlaceholderValue") ?? ""
+        let value = String((n.value ?? "").prefix(120))
+        var title = n.title
+        if title.isEmpty && n.label.isEmpty {
+            title = role == "AXStaticText" ? value : controls.contains(role) ? ElementContext.innerText(n) : ""
+        }
+        let unnamed = title.isEmpty && n.label.isEmpty && placeholder.isEmpty && help.isEmpty
+        return AXElementInfo(role: role, title: title.nilIfEmpty, label: n.label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
+                             id: identifier(n).nilIfEmpty, value: value.nilIfEmpty, x: x, y: y, w: w, h: h,
+                             help: help.nilIfEmpty, ancestor: unnamed ? around.ancestor.nilIfEmpty : nil,
+                             dialog: around.dialog.nilIfEmpty, layer: around.layer)
+    }
+
     /// The app's open menus, popovers, sheets and dialogs, found cheaply
     /// (a few attribute reads, no tree walk): dialog windows, sheets and
     /// popovers directly in a window, menus and popovers hanging off the
@@ -195,12 +237,18 @@ public final class VoicePlayer {
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     var started = false
     public var onLevel: ((Double) -> Void)?
+    private let playing = NSLock()
+    /// When everything it was given has played.
+    private var endsAt: TimeInterval = 0
 
     public init() {}
+
+    public var isPlaying: Bool { playing.withLock { ProcessInfo.processInfo.systemUptime < endsAt } }
 
     public func play(_ pcm: Data) {
         let n = pcm.count / 2
         guard n > 0, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)) else { return }
+        playing.withLock { endsAt = max(endsAt, ProcessInfo.processInfo.systemUptime) + Double(n) / format.sampleRate }
         buf.frameLength = AVAudioFrameCount(n)
         var samples = [Int16](repeating: 0, count: n)
         _ = samples.withUnsafeMutableBytes { pcm.copyBytes(to: $0) }
@@ -219,12 +267,14 @@ public final class VoicePlayer {
 
     /// Barge-in: drop whatever is still queued.
     public func flush() {
+        playing.withLock { endsAt = 0 }
         guard started else { return }
         node.stop()
         node.play()
     }
 
     public func stop() {
+        playing.withLock { endsAt = 0 }
         guard started else { return }
         node.stop()
         engine.stop()

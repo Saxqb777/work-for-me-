@@ -26,6 +26,9 @@ from test_brain import make
 from test_elements import payload
 from test_gate_round3 import DELETE, REPORT, SEARCH, el, run
 
+# The strict rules: what they catch in a job that is not the user's own words.
+pytestmark = pytest.mark.usefixtures("not_the_users_job")
+
 UNKNOWN = "(the focused element is unknown)"
 BACKTAB, ESCAPE = "\x19", "\x1b"
 

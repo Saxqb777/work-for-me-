@@ -50,7 +50,7 @@ def test_a_yes_given_while_recording_is_not_saved_and_replay_asks_again(tmp_path
             planner = FakeProvider(script=['press #3\ndone "sent"\n'])
             monkeypatch.setattr("workforme.server.session.get_provider", lambda *_: planner)
             first.approve = True
-            done = await first.ask("Send the weekly report")
+            done = await first.ask("Finish the weekly report")
             assert len(first.data("confirm.request")) == 1
             saved = done["routine"]
             # Only the request, target and role/label steps: no verdict, approval or command line.

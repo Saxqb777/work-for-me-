@@ -4,7 +4,7 @@ import Foundation
 /// value in UserDefaults so a new field never breaks older saved settings.
 /// Launch at login is not stored here: SMAppService is the source of truth.
 public struct CompanionSettings: Codable, Equatable, Sendable {
-    /// Hold to talk.
+    /// Switches it on and off.
     public var talk = Shortcut.defaultTalk
     /// An extra stop shortcut. Esc twice always stops too and cannot be turned off.
     public var stop: Shortcut?

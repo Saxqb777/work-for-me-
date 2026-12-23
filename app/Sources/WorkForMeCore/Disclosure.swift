@@ -132,7 +132,7 @@ public enum Disclosure {
     /// The first-run screen, shown once before any frame is sent. With
     /// `voiceLocal`, speech becomes text on this Mac and the voice is not sent.
     /// With memory on (the default) it also says what memory sends.
-    /// `voiceSent` is false while nothing can hear (`CloudSpeech`): no company gets a voice then.
+    /// `voiceSent` is true only in Live: what the switch hears becomes text on this Mac.
     public static func firstRun(recipients: [String], voiceLocal: Bool = false, voiceSent: Bool = true,
                                 memoryOn: Bool = false) -> String {
         guard !recipients.isEmpty else {

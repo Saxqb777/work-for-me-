@@ -121,7 +121,7 @@ struct SpeechRecognitionSection: View {
     var body: some View {
         Section(header: FormHeader("Speech recognition")) {
             Picker("Understand speech with", selection: $state.speechModel) {
-                Text(cloud == nil ? "Nothing yet" : "Cloud (\(cloud ?? ""))").tag("")
+                Text("Nothing yet").tag("")
                 ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
                     Text($0.name + " (on this Mac)").tag($0.id)
                 }
@@ -173,15 +173,9 @@ struct SpeechRecognitionSection: View {
         }
     }
 
-    /// Who would turn speech into text in the cloud with the saved keys.
-    private var cloud: String? { CloudSpeech.company(provider: state.provider, keySaved: state.keyIsSaved) }
-
     var note: String {
-        if state.cannotHear {
-            return CloudSpeech.missing + " Pick one below: Parakeet is the best for most people. Or save an OpenAI key in Models."
-        }
-        return state.speechModel.isEmpty
-            ? "Your voice goes to \(cloud ?? "a cloud service") to become text. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
-            : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
+        if state.cannotHear { return SpeechInstall.needed + " Pick one below: Parakeet is the best for most people." }
+        if state.speechModel.isEmpty { return "Your own speech server on this Mac turns your voice into text." }
+        return "Your voice stays on this Mac. The words of a job go to your model. Live stays off while a model here is in use, because it streams your voice to its model."
     }
 }

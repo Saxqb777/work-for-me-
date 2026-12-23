@@ -194,6 +194,6 @@ final class FakeInputs: AudioInputListing {
         let inputs = FakeInputs([AudioInputDevice(id: 9, uid: "USB-1", name: "Studio Mic")])
         #expect(MicrophoneChoice.resolve(uid: "USB-1", in: inputs.inputDevices())?.id == 9)
         let mic = MicStreamer()
-        #expect(mic.deviceID == nil && !mic.running)  // default device, never opened here
+        #expect(mic.pickDevice() == nil && !mic.running)  // default device, never opened here
     }
 }

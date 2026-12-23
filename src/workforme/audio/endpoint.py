@@ -43,6 +43,9 @@ _OPEN_END = frozenset(
     "the a an my your this that these those its their our "
     "um uh er erm hmm like also plus".split()
 )
+# Of those, the ones a finished request never ends with ("turn it on", "log
+# in" and "do that" are finished).
+_MORE_COMES = _OPEN_END - frozenset("in on this that these those as than about like also plus for".split())
 # Requests people often continue after a pause: they adjust something by an
 # amount and then correct it ("a bit more", "no, up").
 _ADJUST_VERBS = frozenset(
@@ -60,6 +63,18 @@ _ADJUST_WORDS = frozenset(
 def _words(text: str) -> list[str]:
     s = unicodedata.normalize("NFKC", text).lower().replace("’", "'")
     return re.findall(r"[^\W_]+(?:'[^\W_]+)?", s)
+
+
+def open_ended(text: str) -> bool:
+    """True when `text` stops in the middle of a sentence: "Open Teams and",
+    "Send it to". The rest usually follows after a breath."""
+    t = (text or "").strip().rstrip("\"'”’)»")
+    if not t:
+        return False
+    if t[-1] in ",，、:;…" or t.endswith(".."):
+        return True
+    words = _words(t)
+    return len(words) > 1 and words[-1] in _MORE_COMES
 
 
 def complete_request(text: str) -> bool:

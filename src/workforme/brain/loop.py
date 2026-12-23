@@ -48,6 +48,7 @@ from ..open_links import SCHEME
 from ..providers.base import Message, Provider, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
+from ..safety import trust
 from ..safety.acting import acting
 from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
@@ -104,6 +105,12 @@ SURE_HIT_MARGIN = 2
 # Lines that never change the screen: after one, the turn's element table
 # still shows what is there (`_plan`, the gate's click tier).
 SCREEN_STILL_VERBS = {"say", "answer", "el_answer", "done", "note", "task", "inspect"} | SHOW_VERBS
+
+
+# The field a search shortcut puts the cursor in: Return there searches.
+SEARCH_FIELD = {"role": "AXSearchField", "title": "Search"}
+CHAT_SEARCH_KEYS = frozenset({"k", "e", "g"})  # Slack and Discord, Teams, Slack
+LINK_APP = "web browser"  # a link opens in the default browser, whichever it is
 
 
 def moves_focus(cmd: Command) -> bool:
@@ -413,6 +420,12 @@ class Brain:
         self._pointer_at: tuple[int, int] | None = None
         self._focus: dict | None = None  # planned keyboard focus, None = unknown
         self._client_stale = False  # a line planned this turn moves focus: the client's report is old
+        # The user's own job (gate.own_job): the app the planned lines of
+        # this turn bring forward ("" when nothing says which), the text
+        # typed into Spotlight so far, and in Background the app keys go to.
+        self._app_next: str | None = None
+        self._spotlight: str | None = None
+        self._keys_to: str | None = None
         self._acted_this_turn = False  # a line planned this turn may change the screen: the table is old
         # Set by the session for a run planned before the speech ended: lines
         # that act wait for it (`_dispatch`); None = nothing to wait for.
@@ -441,6 +454,11 @@ class Brain:
         self.confirmed: list[str] = []
         self.feedback: list[str] = []
         self.transcript: list[str] = []
+        # What the user said while the job runs (`tell`), not yet seen by the model.
+        self.unheard: list[str] = []
+        # The job's words may not have been meant for the app (open microphone):
+        # `done "Not for me"` ends it without a look at the screen.
+        self.may_ignore = False
         self.hints: list[str] = []
         # Hints that go to the model but stay out of run logs (the user's memory).
         self.private_hints: list[str] = []
@@ -542,6 +560,23 @@ class Brain:
                 self._log("refocus", line="", result="pending_cleared", reason=reason)
         self.interrupted.set()
         self._log("interrupt", reason=reason)
+
+    def tell(self, text: str) -> None:
+        """The user says something while their job runs. What it allows or
+        takes back counts from the next line on; the model reads it next turn."""
+        self.unheard.append(text)
+        self.gate.also(text)
+
+    def _hear(self) -> None:
+        """Put what was said meanwhile into the job, so the model and the
+        check for "is it done?" both count it."""
+        said, self.unheard = self.unheard, []
+        for text in said:
+            self.task = f"{self.task}\nThe user added while you worked: {text}"
+            self.feedback.append(
+                f"The user just said: {text!r}. It adds to or changes the task: act on it now. "
+                "Only if it is clearly not meant for you, ignore it."
+            )
 
     def add_utterance(self, text: str) -> None:
         """Final transcript. If the task started from a partial, upgrade it."""
@@ -918,21 +953,31 @@ class Brain:
         # click a sheet, a scroll moves everything.
         fresh = not self._acted_this_turn and self._native_app()
         sure = False
+        own = self.gate.wants is not None
+        app = self._app_next if self._app_next is not None else self.input_app()
+        at = None  # where a press lands, when nothing names it
         if v in ("click", "double") and "x" in a:
             hit = self._hit(a["x"], a["y"])
             out.append(hit)
+            at = (a["x"], a["y"])
             sure = fresh and v == "click" and self._sure_hit(a["x"], a["y"], hit)
         elif v == "el_press":
             sure = fresh  # the client presses the element itself, wherever it is
         elif v == "drag":
             out.append(self._hit(a["x2"], a["y2"]))
+            at = (a["x2"], a["y2"])
         elif (
             v in ("hold", "release")
             and (a.get("key") == "mouse" or (a.get("key") == "all" and "mouse" in self._planned_held))
             and self._pointer_at is not None
         ):
             out.append(self._hit(*self._pointer_at))
-        elif focus_key or (v == "type" and any(c in a["text"] for c in " \n\r")):
+            at = self._pointer_at
+        elif focus_key or (v == "type" and (own or any(c in a["text"] for c in " \n\r"))):
+            out += self._focused()
+            if own and focus_key and not out:
+                out += self._open_dialog()  # Return presses its default button
+        elif own and v == "press" and set(a["keys"]) & {"delete", "forwarddelete"}:
             out += self._focused()
         targets = [e for e in out if e]
         # Planned state after this line.
@@ -969,8 +1014,84 @@ class Brain:
                 self._focus = el if el and el.get("role") in TEXT_ROLES else None
             else:
                 self._focus = None
+        if own:
+            self._plan_app(cmd, app, focus_key)
         # sure_target only when set: the gate's default is False.
-        return {"targets": targets, "held": held, **({"sure_target": True} if sure else {})}
+        return {
+            "targets": targets,
+            "held": held,
+            **({"sure_target": True} if sure else {}),
+            **({"app": app, "at": at} if own else {}),
+        }
+
+    def _plan_app(self, cmd: Command, app: str | None, focus_key: bool) -> None:
+        """The user's own job: which app the next planned lines go to, and
+        the search field a shortcut opens. The client reports both only once
+        the lines have run, and a chat app sends what Return is pressed on."""
+        v, a = cmd.verb, cmd.args
+        if v == "open" and not self.fixed_app():
+            self._app_next = LINK_APP if SCHEME.match(a["text"].strip()) else a["text"]
+            self._spotlight = None
+        elif v == "type" and self._spotlight is not None:
+            self._spotlight += a["text"]
+        elif v == "press":
+            keys = set(a["keys"])
+            mac = resolve_platform(self.cfg.platform) == "macos"
+            mod = "cmd" if mac else "control"
+            if mac and keys == {"cmd", "space"}:
+                self._spotlight, self._focus = "", SEARCH_FIELD
+            elif keys == {"cmd", "tab"} or keys == {"option", "tab"}:
+                self._app_next = "" if not self.fixed_app() else None
+            elif "escape" in keys:
+                self._spotlight = None
+            elif mod in keys and len(keys) == 2:
+                (key,) = keys - {mod}
+                chat = key in CHAT_SEARCH_KEYS and trust.sends_on_return(app)
+                if key == "f" or chat or (key in ("l", "t") and is_browser(app)):
+                    self._focus = SEARCH_FIELD
+        returned = (focus_key and "return" in {*a.get("keys", ()), a.get("key")}) or (
+            v == "type" and any(c in a["text"] for c in "\n\r")
+        )
+        if returned:
+            if self._spotlight is not None:
+                # What was typed names the app Spotlight opens.
+                self._app_next, self._spotlight = self._spotlight.strip(), None
+            if self._focus is not None and trust.is_search(self._focus):
+                self._focus = None  # the result has focus now: in a chat app, its message box
+
+    def _open_dialog(self) -> list[dict]:
+        """A button of the dialog this turn's table shows open, when nothing
+        says what has focus; [] when there is none."""
+        els = self.table.elements.values() if self.table is not None else ()
+        return [e for e in els if e.get("dialog") and trust.control_kinds(e)][:1]
+
+    async def _name_it(self, cmd: Command, v: Verdict, plan: dict | None, frame: Frame) -> Verdict:
+        """The user's own job: a click on a point no table names. Ask the
+        client what is there, just before the click, and judge it by that."""
+        at = (plan or {}).get("at")
+        if at is None or (plan or {}).get("targets") or v.action == "deny" or self.gate.wants is None:
+            return v
+        el, app = await self.element_at(*at, frame)
+        if app:
+            self._keys_to = app
+        return self.gate.named(cmd, v, [el]) if el else v
+
+    async def element_at(self, x: int, y: int, frame: Frame) -> tuple[dict | None, str | None]:
+        """What is on screen at a point, and whose it is, when the client can
+        say (server/dispatch.py)."""
+        return None, None
+
+    def fixed_app(self) -> str | None:
+        """The one app this session's input goes to, or None."""
+        return None
+
+    def input_app(self) -> str | None:
+        """The app the next key goes to (None: unknown)."""
+        return self.notes_app()
+
+    def _assess(self, cmd: Command, frame: Frame, plan: dict, **more):
+        context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+        return self.gate.assess(cmd, frame, context, **{k: x for k, x in plan.items() if k != "at"}, **more)
 
     async def _let_go_before_exit(self, why: str) -> None:
         """A run is ending (done, early done, max turns, timeout, an
@@ -1384,9 +1505,8 @@ class Brain:
             self._done_summary = cmd.args["text"] or "done"
 
         if assessment is None:
-            context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
             plan = self._plan(cmd)
-            assessment = asyncio.ensure_future(self.gate.assess(cmd, frame, context, **plan))
+            assessment = asyncio.ensure_future(self._assess(cmd, frame, plan))
         if self.hold is not None and not self.hold.is_set() and cmd.verb not in SCREEN_STILL_VERBS:
             # Planned from speech that may not be over (the session's early
             # start): the gate's check runs meanwhile, but nothing reaches the
@@ -1406,7 +1526,7 @@ class Brain:
                 f"{cmd.as_written} refused: move the pointer to the start point first (move X Y), then hold mouse."
             )
         else:
-            verdict = await self._finalize(cmd, await assessment)
+            verdict = await self._finalize(cmd, await self._name_it(cmd, await assessment, plan, frame))
         timing.extra["verdict"] = verdict.action
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend
@@ -1458,8 +1578,7 @@ class Brain:
             # and the user if it asks), then send it without the flag.
             self.print(f"  {cmd.raw}: AX focus failed, checking it the normal way")
             self._log("fast_path_fallback", line=cmd.raw)
-            context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
-            again = await self.gate.assess(cmd, frame, context, allow_fast=False, **(plan or {}))
+            again = await self._assess(cmd, frame, plan or {}, allow_fast=False)
             verdict = await self._finalize(cmd, again)
             timing.extra["verdict"] = verdict.action
             timing.extra["risk_backend"] = verdict.backend
@@ -1515,7 +1634,7 @@ class Brain:
             if SCHEME.match(cmd.args["text"].strip()):
                 self._opened = None
             else:
-                self._opened = res.opened_app or cmd.args["text"]
+                self._opened = self._keys_to = res.opened_app or cmd.args["text"]
         if res.error:
             timing.extra["error"] = res.error
             self._not_run(cmd)
@@ -1719,6 +1838,7 @@ class Brain:
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
+        self._app_next = self._spotlight = None
         self._acted_this_turn = False
         self._planned_held = set(self.gate.held)
         table = self.table
@@ -1870,9 +1990,8 @@ class Brain:
                     line_done_t=now,
                 )
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
-                context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
                 plan = self._plan(p)
-                assessment = asyncio.create_task(self.gate.assess(p, frame, context, **plan))
+                assessment = asyncio.create_task(self._assess(p, frame, plan))
                 assessments.append(assessment)
                 queue.put_nowait((p, t, assessment, plan))
                 if p.verb == "done":
@@ -2357,6 +2476,8 @@ class Brain:
                 break
             turn += 1
             early = None
+            if self.unheard:
+                self._hear()
             if (
                 self._turn_mutated
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
@@ -2386,7 +2507,7 @@ class Brain:
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     raise
-                if p is not None and p >= self.cfg.early_done_threshold:
+                if p is not None and p >= self.cfg.early_done_threshold and not self.unheard:
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     self._hold = None
@@ -2444,9 +2565,15 @@ class Brain:
                 result.status, result.summary = "asked", self.said[-1]
                 self._log("asked", turn=turn, said=self.said[-1])
                 break
+            if self.unheard and turn < self.cfg.max_turns:
+                self._done_summary = None  # the user said more while this turn ran
+                continue
             if self._done_summary is not None:
                 summary = self._done_summary
                 acted = self._last_mutating_cmd is not None
+                if self.may_ignore and result.commands <= 1 and not acted and summary.lower().startswith("not for me"):
+                    result.status, result.summary = "done", summary
+                    break
                 if (self.cfg.verify_done or acted) and await self._settle():
                     # The done turn's own action changed nothing on screen
                     # (public #624): that is not done, whatever the summary says.

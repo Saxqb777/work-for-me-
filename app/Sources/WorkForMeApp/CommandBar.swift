@@ -5,8 +5,8 @@ import WorkForMeCore
 import SwiftUI
 
 /// The command bar: one wide bar near the top of the screen, opened by the
-/// open shortcut from any app. Type the job and press Return, or hold the
-/// talk shortcut and say it. The job then prints on the receipt.
+/// open shortcut from any app, for a job you would rather type than say. The
+/// job then prints on the receipt.
 struct CommandBarView: View {
     static let width: CGFloat = 640
     /// Room around the bar for its shadow.
@@ -16,7 +16,6 @@ struct CommandBarView: View {
     var close: () -> Void = {}
     var submitted: () -> Void = {}
     @FocusState private var focused: Bool
-    @ViewState private var heard: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,10 +31,6 @@ struct CommandBarView: View {
         .padding(Self.margin)
         .onAppear { DispatchQueue.main.async { focused = true } }
         .onExitCommand(perform: close)
-        .onReceive(state.overlay.model.$bubble) { b in
-            if let b, b.style == .transcript { heard = b.text }
-        }
-        .onChange(of: state.listening) { _, on in if on { heard = nil } }
     }
 
     /// The ticket stub with the job number, the field, and what Return does.
@@ -51,28 +46,19 @@ struct CommandBarView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Job \(state.nextJobNumber)")
             StubLine().stroke(P.hairlineStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 1)
-            Group {
-                if state.listening {
-                    Text(heard ?? "Listening. Say the job, then let go.")
-                        .font(Theme.Fonts.ticket(size: 19)).foregroundStyle(heard == nil ? P.ink3 : P.ink)
-                        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel(heard.map { "Heard: \($0)" } ?? "Listening")
-                } else {
-                    // A long job wraps to a second line; Return still sends it.
-                    TextField("", text: $state.draft, prompt: Text("Type a job for it to do").foregroundColor(P.ink3), axis: .vertical)
-                        .lineLimit(1...2)
-                        .textFieldStyle(.plain)
-                        .font(Theme.Fonts.ticket(size: 19))
-                        .foregroundStyle(P.ink)
-                        .focused($focused)
-                        .onSubmit(submit)
-                        .accessibilityLabel("Job")
-                }
-            }
-            .padding(.leading, 16).padding(.trailing, 12)
+            // A long job wraps to a second line; Return still sends it.
+            TextField("", text: $state.draft, prompt: Text("Type a job for it to do").foregroundColor(P.ink3), axis: .vertical)
+                .lineLimit(1...2)
+                .textFieldStyle(.plain)
+                .font(Theme.Fonts.ticket(size: 19))
+                .foregroundStyle(P.ink)
+                .focused($focused)
+                .onSubmit(submit)
+                .accessibilityLabel("Job")
+                .padding(.leading, 16).padding(.trailing, 12)
             HStack(spacing: 8) {
                 mic
-                if !state.listening && !state.draft.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !state.draft.trimmingCharacters(in: .whitespaces).isEmpty {
                     Keycap(text: "\u{21A9}")
                     Text("start").font(T.caption).foregroundStyle(P.ink3)
                 }
@@ -82,8 +68,12 @@ struct CommandBarView: View {
         .frame(height: 68)
     }
 
+    /// The switch, here too. The receipt takes over from there.
     private var mic: some View {
-        Button { state.listening ? state.stopListening() : state.startListening() } label: {
+        Button {
+            state.toggleListening()
+            close()
+        } label: {
             ZStack {
                 Circle().fill(state.listening ? P.canopy : Color.clear)
                 Circle().stroke(state.listening ? Color.clear : P.hairlineStrong, lineWidth: 1)
@@ -94,11 +84,11 @@ struct CommandBarView: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
-        .help(state.listening ? "Stop listening" : "Talk. From any app: hold \(state.companion.talk.display)")
+        .accessibilityLabel(state.listening ? "Switch off" : "Switch on and talk")
+        .help(state.listening ? "Switch it off" : "Switch it on, then just talk")
     }
 
-    /// How it works on this job, and the talk shortcut.
+    /// How it works on this job, and the switch's shortcut.
     private var strip: some View {
         HStack(spacing: 12) {
             ModeChips(mode: $state.mode, driveAllowed: state.driveConsent).fixedSize()
@@ -112,11 +102,12 @@ struct CommandBarView: View {
             .font(T.caption).lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, alignment: .trailing)
             HStack(spacing: 4) {
-                Text("Hold").font(T.caption).foregroundStyle(P.ink3)
                 Keycap(text: state.companion.talk.display)
+                Text(state.listening ? "off" : "to talk").font(T.caption).foregroundStyle(P.ink3)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Hold \(state.companion.talk.words) to talk")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.listening ? "Press \(state.companion.talk.words) to switch it off"
+                                : "Press \(state.companion.talk.words) to switch it on and talk")
         }
         .padding(.horizontal, 14)
         .frame(height: 38)
@@ -178,9 +169,6 @@ final class CommandBarController: NSObject, NSWindowDelegate {
     let state: AppState
     var submitted: () -> Void = {}
     private var panel: CommandBarPanel?
-    /// Opened only to show what it hears while the talk shortcut is held:
-    /// it never takes the keyboard then.
-    private(set) var forListening = false
 
     init(state: AppState) {
         self.state = state
@@ -188,13 +176,11 @@ final class CommandBarController: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
-    /// `listening`: show what it hears, without taking the keyboard from the app you are in.
-    func show(listening: Bool = false) {
+    func show() {
         if let p = panel, p.isVisible {
-            if !listening { forListening = false; p.makeKey() }
+            p.makeKey()
             return
         }
-        forListening = listening
         let p = panel ?? CommandBarPanel()
         p.delegate = self
         p.onCancel = { [weak self] in self?.close() }
@@ -208,32 +194,13 @@ final class CommandBarController: NSObject, NSWindowDelegate {
         p.contentView = host
         place(p, size: size)
         panel = p
-        if listening {
-            p.orderFrontRegardless()
-        } else {
-            p.orderFrontRegardless()
-            p.makeKey()
-        }
+        p.orderFrontRegardless()
+        p.makeKey()
     }
 
-    func close() {
-        forListening = false
-        panel?.orderOut(nil)
-    }
+    func close() { panel?.orderOut(nil) }
 
-    /// The talk shortcut was let go: the bar that only showed the words goes.
-    func listeningEnded() {
-        guard forListening else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
-            guard let self, self.forListening, !self.state.listening else { return }
-            self.close()
-        }
-    }
-
-    func windowDidResignKey(_ notification: Notification) {
-        guard !forListening else { return }
-        close()
-    }
+    func windowDidResignKey(_ notification: Notification) { close() }
 
     /// Centred on the screen the pointer is on, about a sixth of the way down.
     private func place(_ p: NSPanel, size: CGSize) {

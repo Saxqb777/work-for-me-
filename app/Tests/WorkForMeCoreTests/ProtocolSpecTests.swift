@@ -51,6 +51,8 @@ import Testing
         "SpendUpdated": { _ = try JSONDecoder().decode(SpendUpdated.self, from: $0) },
         "ErrorEvent": { _ = try JSONDecoder().decode(ErrorEvent.self, from: $0) },
         "LiveState": { _ = try JSONDecoder().decode(LiveState.self, from: $0) },
+        "ListenSet": { _ = try JSONDecoder().decode(ListenSet.self, from: $0) },
+        "ListenState": { _ = try JSONDecoder().decode(ListenState.self, from: $0) },
         "LiveTranscript": { _ = try JSONDecoder().decode(LiveTranscript.self, from: $0) },
         "LiveActivity": { _ = try JSONDecoder().decode(LiveActivity.self, from: $0) },
         "AXQuery": { _ = try JSONDecoder().decode(AXQuery.self, from: $0) },

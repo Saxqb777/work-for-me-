@@ -98,6 +98,10 @@ public struct SessionEvents {
     public var safety: (SafetyEvent, Bool) -> Void = { _, _ in }  // (event, finished)
     public var frame: (CapturedFrame) -> Void = { _ in }
     public var liveState: (LiveState) -> Void = { _ in }
+    /// The switch, as the brain has it, and the words it acts on.
+    public var listening: (ListenState) -> Void = { _ in }
+    /// Everything was stopped from here (Esc twice, the overlay's Stop).
+    public var stoppedEverything: () -> Void = {}
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
@@ -160,6 +164,10 @@ public final class ClientSession {
     let work = DispatchQueue(label: "workforme.exec")
     let axWork = DispatchQueue(label: "workforme.ax")
     public private(set) var live: LiveState?
+    /// The switch is on: the open microphone goes to the brain, which listens
+    /// and acts until it is off again.
+    public private(set) var listening = false
+    private var quietUntil: TimeInterval = 0
     lazy var voice = VoicePlayer()
     var lastState: ClientState?
     var lastFocus: (role: String, title: String, context: String)?
@@ -500,15 +508,42 @@ public final class ClientSession {
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
         guard mayTalk else { return }
-        connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: chunk))
+        connection.send(media: MediaFrame(kind: .pcm16, ts: clock.now(), seq: seq, payload: heard(chunk)))
     }
 
-    /// Push to talk released. Carries the pointer at that moment, so a spoken
-    /// "click" (an instant command) lands where the user points. Typed text
-    /// carries none: the pointer is then on the popover, not on the app.
-    public func endAudio() {
-        let p = Displays.pointer
-        send(EventType.inputAudioEnd, ["pointer": ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())])
+    /// The chunk, or silence while a reply is spoken out loud: an open
+    /// microphone would hear it and take it for a job.
+    func heard(_ chunk: Data) -> Data {
+        guard listening else { return chunk }
+        let now = ProcessInfo.processInfo.systemUptime
+        if speaker?.isSpeaking == true { quietUntil = now + Self.echoSeconds }
+        return now < quietUntil ? Data(count: chunk.count) : chunk
+    }
+
+    /// The room still carries the voice this long after it ends.
+    static let echoSeconds = 0.4
+
+    /// The switch. On: the brain acts on what the open microphone hears.
+    /// Off: it stops what it was doing and sleeps.
+    public func setListening(_ on: Bool) {
+        if on {
+            resumeInput()
+        } else {
+            stopSpeaking()
+            halt(nack: nil)
+            // Lines already on their way are dropped; the brain's answer ends that.
+            if listening { takeoverPending = true }
+        }
+        listening = on
+        send(EventType.listenSet, ListenSet(on: on))
+    }
+
+    /// Stop the running job and nothing else: the switch stays on.
+    public func stopJob() {
+        stopSpeaking()
+        halt(nack: nil)
+        takeoverPending = true  // until the brain says it stopped
+        send(EventType.inputNack, InputNack(scope: .userInput, cmdIDs: [], released: []))
     }
 
     public func taskAction(_ type: String, id: String) { send(type, ["task_id": id]) }
@@ -560,7 +595,7 @@ public final class ClientSession {
     }
 
     /// Start the always-on live session (voice + screen). Audio then goes to
-    /// the live model continuously via `sendAudio`; no `endAudio` needed.
+    /// the live model continuously via `sendAudio`.
     public func startLive(provider: String? = nil) {
         stopped = false
         tap?.resetKillSwitch()
@@ -580,6 +615,24 @@ public final class ClientSession {
         let bound = config.isPrivate ? capturer?.bound : nil
         let mapping = latest
         let t0 = Date()
+        if let x = q.x, let y = q.y {
+            // One point: what a click there would press, and whose it is.
+            let at = mapping.map { m in m.toGlobal(Double(x), Double(y)) }.map { CGPoint(x: $0.x, y: $0.y) }
+            let anyApp = config.targetApp == nil
+            axWork.async { [weak self] in
+                // The window under the point, as the click itself finds it.
+                let under = anyApp ? at.flatMap { Apps.pidAt($0, excluding: [ProcessInfo.processInfo.processIdentifier]) } : nil
+                let app = under.flatMap { NSRunningApplication(processIdentifier: $0) } ?? AXSearch.app(target: target, bound: bound)
+                let hit = at.flatMap { AXSearch.element(of: app, at: $0, mapping: mapping) }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.send(EventType.axResult, AXResult(queryID: q.query_id, app: app?.localizedName, elements: hit.map { [$0] } ?? [],
+                                                              windows: [], frame: mapping.map { [$0.shotW, $0.shotH] }))
+                    self.events.axQuery(q, hit == nil ? 0 : 1, Date().timeIntervalSince(t0) * 1000)
+                }
+            }
+            return
+        }
         axWork.async { [weak self] in
             let app = AXSearch.app(target: target, bound: bound)
             let (name, els) = AXSearch.elements(of: app, mapping: mapping)
@@ -805,6 +858,8 @@ public final class ClientSession {
                 // The first response can take seconds. A confirmation
                 // is waiting for the user to click or type.
                 planning = l.label == "Thinking" || l.label == "Working"
+                // Past the question: it was answered by voice or on the phone.
+                if l.label != "Waiting for you" { overlay?.model.dropConfirm() }
                 if l.label == "Paused" || l.label == "Listening" {
                     takeoverPending = false
                     halt(nack: nil)
@@ -855,6 +910,12 @@ public final class ClientSession {
                 overlay?.model.set(state: l.on ? .listening : .idle)
                 if let e = l.error { overlay?.model.showError(e) }
                 events.liveState(l)
+            }
+        case EventType.listenState:
+            if let l = try? env.payload(ListenState.self) {
+                listening = l.on
+                if !l.on { takeoverPending = false }  // it has stopped by now
+                events.listening(l)
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
@@ -1246,13 +1307,17 @@ public final class ClientSession {
         case .killAll:
             halt(nack: .escape)
             stopped = true
+            listening = false
             overlay?.model.set(state: .paused, text: "Stopped")
+            events.stoppedEverything()
         }
     }
 
     public func userStop() {
         stopped = true
         halt(nack: .escape)
+        listening = false
+        events.stoppedEverything()
     }
 
     /// Cancel pending work, release held input, tell the brain.

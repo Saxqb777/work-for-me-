@@ -1,6 +1,19 @@
 """Safety gate: allow / confirm / deny every command before it runs.
 
-Order of checks:
+Two ways of asking:
+
+- The user's own job (`own_job(words)`: typed, spoken, scheduled or sent from
+  their phone) runs without asking. A step asks only for what it does itself
+  (trust.py): paying, deleting or a password asks once per job; sending,
+  signing in, closing, joining, unsubscribing or a terminal command asks once,
+  and not at all when the user's words asked for it. A yes holds for that kind
+  of step for the rest of the job (a payment's for PAY_YES_S). The deny rules
+  below always apply.
+- Any other job (an MCP client's, one a model added, direct commands) is held
+  to the strict rules below: whatever could send, delete, pay or sign in asks
+  every time, and so does whatever the gate cannot tell.
+
+Order of checks, strict:
 1. Hard deny rules (dangerous shell text, typing into a terminal like `sudo`,
    a typed Work For Me agent with its checks off). Typing a Work For Me command
    that starts an agent asks.
@@ -80,7 +93,7 @@ import math
 import re
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from .. import actions
@@ -99,6 +112,7 @@ from ..decide.base import Answer, Decider, MalformedDecision
 from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
 from ..types import Frame
+from . import trust
 from .terminal import ask_line
 
 # Running a script straight from the network, however it is spelled:
@@ -409,6 +423,9 @@ CLOSE_COMBOS = [{"cmd", "q"}, {"cmd", "w"}]
 # a tab or document, Ctrl+Q quits (Linux apps, Firefox, Chrome).
 WINDOWS_CLOSE_COMBOS = [{"option", "f4"}, {"control", "f4"}, {"control", "w"}, {"control", "q"}]
 CLOSE_REASON = "quits or closes"
+# In the user's own job a yes to a payment covers its next steps this long
+# ("Place order", then "Pay now"); a later payment asks again.
+PAY_YES_S = 180.0
 
 
 # Possessive: \x41 has one reading (bash takes up to 2 hex or 3 octal
@@ -779,6 +796,11 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    # The user's own job only (trust.py): what the step does that asks, where
+    # it lands, and a checker's "risky" that names no kind.
+    kinds: frozenset[str] = frozenset()
+    lands: trust.Lands | None = None
+    flagged: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -842,6 +864,10 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
+        # Set by own_job(): what the user's own words asked for, and what they
+        # said yes to since (kind -> when). None: the strict rules.
+        self.wants: trust.Wants | None = None
+        self.approved: dict[str, float] = {}
         self.held: set[str] = set()
         # Typed since the last Return (TYPED_LINE_CAP); updated in finalize.
         # The server gives every gate of a session the session's record.
@@ -852,6 +878,23 @@ class SafetyGate:
         self.system_combos = WINDOWS_SYSTEM_COMBOS if self.platform == "windows" else []
         self.send_combos = WINDOWS_SEND_COMBOS if pc else SEND_COMBOS
         self.safe_combos = WINDOWS_SAFE_COMBOS if pc else SAFE_COMBOS
+
+    def own_job(self, words: str) -> None:
+        """This job is the user's own: `words` is what they typed or said.
+        Never for text a page, a file, another agent or a model wrote."""
+        self.own_words = words
+        self.wants = trust.wants(words)
+
+    def also(self, words: str) -> None:
+        """What the user added to their own job while it runs. It can allow a
+        step ("and send it") and take one back ("no, don't send it"), which
+        also takes back an earlier yes."""
+        if self.wants is None:
+            return
+        self.own_job(f"{self.own_words}. {words}")
+        if trust.takes_back(words):
+            self.approved.clear()
+            self.wants = replace(self.wants, may=self.wants.may & trust.wants(words).may)
 
     @property
     def typed_line(self) -> str:
@@ -1183,6 +1226,7 @@ class SafetyGate:
         held: Iterable[str] = (),
         allow_fast: bool = True,
         sure_target: bool = False,
+        app: str | None = None,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -1197,7 +1241,10 @@ class SafetyGate:
         the gate cannot tell a search field from a Send button.
         `sure_target`: the caller vouches for the click tier of the fast path
         (module doc): a known app that is not a web browser and, for a pixel
-        click, a hit test it trusts."""
+        click, a hit test it trusts. `app`: the app that gets the input, for
+        the user's own job (None: unknown)."""
+        if self.wants is not None:
+            return await self._assess_own(cmd, frame, context, under, targets, held, allow_fast, sure_target, app)
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
@@ -1230,10 +1277,169 @@ class SafetyGate:
                 v = Verdict("allow", "", score, ms, backend)
         return v or Verdict("allow")
 
+    # ------------------------------------------------ the user's own job
+    async def _assess_own(
+        self,
+        cmd: Command,
+        frame: Frame | None,
+        context: str,
+        under: str,
+        targets: Sequence[dict],
+        held: Iterable[str],
+        allow_fast: bool,
+        sure_target: bool,
+        app: str | None,
+    ) -> Verdict:
+        """assess() for a job in the user's own words. A checker that looks at
+        the screen may flag a step the names say nothing about; the offline
+        word rules are not asked: they read the job's words, not the step."""
+        rule = self._own_rules(cmd)
+        if rule is not None and rule.action == "deny":
+            return rule
+        els = self._elements(cmd, targets) or ([{"role": "AXButton", "title": under}] if under else [])
+        lands = trust.Lands(tuple(els), app)
+        v = Verdict("allow", lands=lands)
+        kinds = self.step_kinds(cmd, lands, held)
+        if not kinds and self.needs_risk_check(cmd, held):
+            why = self.fast_allow(cmd, held, targets, sure_target) if allow_fast else None
+            if why is not None:
+                return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True, lands=lands)
+            if self.decider is not None and not getattr(self.decider, "offline_risk", False):
+                v.risk, v.decision_ms, v.backend = await self.risk(cmd, frame, context, under, targets)
+                v.flagged = v.risk is None or v.risk >= self.threshold
+        return self._own_verdict(cmd, v, kinds, rule)
+
+    def _own_rules(self, cmd: Command) -> Verdict | None:
+        """The rules on what is typed or run, whatever it lands on: the deny
+        rules, another agent, a Shortcut, a meeting."""
+        if cmd.verb == "action":
+            v = self.action_rules(cmd)
+        elif cmd.verb in TEXT_VERBS:
+            v = self.text_rules(cmd.args["text"])
+        else:
+            return None
+        if v is None or v.action == "deny":
+            return v
+        kind = trust.AGENT
+        if cmd.verb == "action" and self.action_asks(cmd) is not None:
+            kind = trust.SHORTCUT if cmd.args.get("name") == "shortcut.run" else trust.JOIN
+        return Verdict("confirm", v.reason, kinds=frozenset({kind}))
+
+    def step_kinds(self, cmd: Command, lands: trust.Lands, held: Iterable[str] = ()) -> frozenset[str]:
+        """What this one step does that may need the user's yes."""
+        about = self.wants.about if self.wants is not None else frozenset()
+        out: set[str] = set()
+        if cmd.verb in TEXT_VERBS:
+            text = cmd.args["text"]
+            mods = self.held_keys(held)
+            if mods & CHORD_MODIFIERS:
+                for ch in text:  # each typed character is a chord
+                    out |= self._key_kinds(mods | {typed_key(ch)}, lands, about)
+                return frozenset(out)
+            out |= lands.types(" " in text)
+            if has_line_break(text):
+                # A Tab before the line break moved focus: nothing says where.
+                after = trust.Lands((), lands.app) if _tab_then_press(text) else lands
+                out |= after.enter(about, self.typed_line + text)
+            return frozenset(out)
+        keys = self.keys_down(cmd, held)
+        if keys:
+            return self._key_kinds(keys, lands, about) if keys - MODIFIER_KEYS else frozenset()
+        mouse = cmd.verb in ("hold", "release") and (
+            cmd.args.get("key") == "mouse" or (cmd.args.get("key") == "all" and self.mouse_held(held))
+        )
+        return lands.press(about) if mouse or cmd.verb in ("click", "double", "drag", "el_press") else frozenset()
+
+    def _key_kinds(self, keys: set[str], lands: trust.Lands, about: Iterable[str]) -> frozenset[str]:
+        out: set[str] = set()
+        if any(c <= keys for c in self.close_combos):
+            out.add(trust.CLOSE)
+        if any(c <= keys for c in self.system_combos):
+            out.add(trust.SYSTEM)
+        if any(c <= keys for c in self.confirm_combos):
+            out |= lands.erases(chord=True)
+        if any(c <= keys for c in self.send_combos):
+            out.add(trust.SEND)
+        if out or keys & CHORD_MODIFIERS:
+            return frozenset(out)
+        if "return" in keys and "shift" not in keys:  # Shift+Return is a new line
+            out |= lands.enter(about, self.typed_line)
+        if "space" in keys:
+            out |= lands.press(about)
+        if keys & {"delete", "forwarddelete"}:
+            out |= lands.erases(chord=False)
+        return frozenset(out)
+
+    def _said_yes(self, kind: str, named: bool) -> bool:
+        """The user's words asked for this kind of step, or they said yes to
+        one in this job. A yes to a payment runs out (PAY_YES_S), except
+        where nothing names the button: then it would ask at every click."""
+        if self.wants is not None and kind in self.wants.may and kind in trust.BY_WORDS:
+            return True
+        at = self.approved.get(kind)
+        return at is not None and (kind != trust.PAY or not named or time.monotonic() - at < PAY_YES_S)
+
+    def _own_verdict(self, cmd: Command, v: Verdict, kinds: Iterable[str], rule: Verdict | None) -> Verdict:
+        kinds = set(kinds) | (set(rule.kinds) if rule is not None else set())
+        if v.flagged and not kinds:
+            # The checker saw something risky with no name. In a job that
+            # sends, that is the Send button the user asked for.
+            kinds.add(trust.SEND if self.wants and trust.SEND in self.wants.may else trust.FLAGGED)
+        if trust.SHORTCUT in kinds and self.wants and self.wants.names(str(cmd.args.get("params", {}).get("name", ""))):
+            kinds.discard(trust.SHORTCUT)
+        els = v.lands.els if v.lands is not None else ()
+        left = frozenset(k for k in kinds if not self._said_yes(k, bool(els)))
+        out = Verdict("allow", v.reason, v.risk, v.decision_ms, v.backend, v.fast, left, v.lands, v.flagged)
+        if not left:
+            return out
+        if not self.confirmations and not left & {trust.CLOSE, trust.SHORTCUT}:
+            out.reason = "confirmations off"
+            return out
+        out.action, out.fast = "confirm", False
+        reason = trust.says(left)
+        if rule is not None and not reason:
+            reason = rule.reason
+        named = next((e for e in els if not trust.is_text(e)), None)
+        if named is not None:
+            dialog = element_dialog(named)
+            reason = f"target is {element_describe(named)}" + (f" in dialog {quote(dialog[:80])}" if dialog else "")
+        out.reason = reason or "asks first"
+        return out
+
+    def _ordered_own(self, cmd: Command, v: Verdict) -> Verdict:
+        """ordered_verdict() for the user's own job: judged again with the
+        keys held now, the line typed so far and the yeses given so far."""
+        if v.action == "deny":
+            return v
+        rule = self._own_rules(cmd)
+        line = self.line_check(cmd)
+        for r in (rule, line):
+            if r is not None and r.action == "deny":
+                return Verdict("deny", r.reason, v.risk, v.decision_ms, v.backend)
+        lands = v.lands or trust.Lands()
+        kinds = set(self.step_kinds(cmd, lands))
+        if line is not None and (not self.typed_overflow or trust.RUN in kinds or trust.UNKNOWN in kinds):
+            # Another agent's command, or a terminal line too long to read.
+            rule = rule or Verdict("confirm", line.reason, kinds=frozenset({trust.AGENT}))
+        if v.fast and (self.held_keys() or self.mouse_held()):
+            kinds.add(trust.FLAGGED)  # judged with nothing held: now it is a chord
+        return self._own_verdict(cmd, v, kinds, rule)
+
+    def named(self, cmd: Command, v: Verdict, els: Sequence[dict]) -> Verdict:
+        """The client just said what is under the point of a click the brain
+        had no name for: judge the step by that name. Only for the user's own
+        job; a denied line stays denied."""
+        if self.wants is None or v.action == "deny" or v.lands is None or v.lands.els or not els:
+            return v
+        v.lands = trust.Lands(tuple(els), v.lands.app)
+        return self._own_verdict(cmd, v, self.step_kinds(cmd, v.lands), self._own_rules(cmd))
+
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
 
     def ordered_verdict(self, cmd: Command, v: Verdict) -> Verdict:
+        if self.wants is not None:
+            return self._ordered_own(cmd, v)
         # Assessments run concurrently; this runs in command order. A line
         # assessed before earlier holds ran is checked again against the keys
         # held now, so `hold cmd` then `press delete` asks like `press
@@ -1332,6 +1538,8 @@ class SafetyGate:
                     ok = False
             if ok:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
+                for kind in v.kinds - trust.EACH_TIME:
+                    self.approved[kind] = time.monotonic()
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
         if v.action != "deny":

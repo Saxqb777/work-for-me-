@@ -319,7 +319,7 @@ def test_blocked_or_sensitive_tasks_do_not_offer_save(tmp_path, monkeypatch):
             planner = FakeProvider(script=['press #3\ndone "sent"', 'type #1 "Jev"\ndone "entered"'])
             monkeypatch.setattr("workforme.server.session.get_provider", lambda *_: planner)
             client.approve = False
-            failed = await client.ask("Send this")
+            failed = await client.ask("Finish this")
             assert failed["state"] == "stopped" and "routine" not in failed
             await client.receive("task.finish", task_id=failed["task_id"])
             assert "routine" not in client.data("task.updated")[-1]

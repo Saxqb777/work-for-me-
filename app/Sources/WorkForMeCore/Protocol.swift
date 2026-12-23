@@ -16,6 +16,8 @@ public enum EventType {
     public static let mediaFrameMeta = "media.frame.meta"
     public static let liveStart = "live.start"
     public static let liveStop = "live.stop"
+    /// The one switch: listen and act, or sleep.
+    public static let listenSet = "listen.set"
     public static let axResult = "ax.result"
     public static let axElements = "ax.elements"
     /// The user's local memory as short planner context ("" = none).
@@ -27,6 +29,7 @@ public enum EventType {
     public static let drawEvent = "draw.event"
     // brain -> client
     public static let liveState = "live.state"
+    public static let listenState = "listen.state"
     public static let liveTranscript = "live.transcript"
     public static let liveActivity = "live.activity"
     public static let axQuery = "ax.query"
@@ -234,6 +237,26 @@ public struct LiveState: Codable, Equatable, Sendable {
     public var error: String?
 }
 
+/// The switch, as the app sets it. On: the mic streams until it is off again.
+public struct ListenSet: Codable, Equatable, Sendable {
+    public var on: Bool
+    public init(on: Bool) { self.on = on }
+}
+
+/// Whether the brain listens. `on: false` can come unasked ("go to sleep", or
+/// `error`): the app closes the microphone at once.
+public struct ListenState: Codable, Equatable, Sendable {
+    public var on: Bool
+    /// Words it just acted on.
+    public var heard: String?
+    public var error: String?
+    public init(on: Bool, heard: String? = nil, error: String? = nil) {
+        self.on = on
+        self.heard = heard
+        self.error = error
+    }
+}
+
 public struct LiveTranscript: Codable, Equatable, Sendable {
     public var role: String  // user | agent
     public var text: String
@@ -249,6 +272,9 @@ public struct LiveActivity: Codable, Equatable, Sendable {
 public struct AXQuery: Codable, Equatable, Sendable {
     public var query_id: String
     public var app: String?
+    /// Only the control under this point (screenshot pixels), and its app.
+    public var x: Int?
+    public var y: Int?
 }
 
 /// One actionable element, frame in screenshot pixels of the latest frame.
@@ -724,7 +750,7 @@ public enum WorkForMe {
     /// listen-only tap can tell agent input from user input. Same as the Python core.
     public static let eventTag: Int64 = 0x05C7_D1FE
     public static let defaultBrainURL = "ws://127.0.0.1:8765/v1/session"
-    public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out"]
+    public static let capabilities = ["ax.query", "ax.at", "ax.elements", "live", "voice.out"]
     /// Instant commands that need no model or key (src/workforme/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

@@ -202,6 +202,10 @@ public final class BuddyModel: ObservableObject {
         set(state: approved ? .working : .idle)
     }
 
+    /// The question was answered somewhere else (by voice, on the phone): the
+    /// card goes, and nothing is sent.
+    public func dropConfirm() { if confirm != nil { confirm = nil } }
+
     public func hoverConfirm(_ inside: Bool) {
         guard var c = confirm else { return }
         let t = Self.now

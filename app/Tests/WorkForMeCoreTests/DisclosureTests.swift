@@ -275,16 +275,7 @@ import Testing
     }
 }
 
-@Suite struct CloudSpeechTests {
-    @Test func aClaudeKeyAloneCannotHear() {
-        let only = { (account: String) in { (asked: String) in asked == account } }
-        #expect(CloudSpeech.company(provider: "Anthropic", keySaved: only("ANTHROPIC_API_KEY")) == nil)
-        #expect(CloudSpeech.company(provider: "Anthropic", keySaved: { _ in true }) == "OpenAI")
-        #expect(CloudSpeech.company(provider: "DeepSeek", keySaved: only("DEEPSEEK_API_KEY")) == "DeepSeek")
-        #expect(CloudSpeech.company(provider: "Anthropic", keySaved: only("DEEPSEEK_API_KEY")) == nil)
-        #expect(CloudSpeech.company(provider: "Local", keySaved: { _ in false }) == nil)
-    }
-
+@Suite struct UnsentVoiceTests {
     @Test func aVoiceNobodyGetsIsNotNamed() {
         #expect(Disclosure.firstRun(recipients: ["Anthropic"], voiceSent: false)
             == "Work For Me sends your screen and the text of the app you are using to Anthropic, while it is running.")

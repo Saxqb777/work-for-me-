@@ -77,8 +77,8 @@ def test_lines_without_a_point_send_no_target(monkeypatch):
 def test_a_declined_line_shows_its_target_but_never_reaches_the_client(monkeypatch):
     from workforme.safety.gate import SafetyGate, Verdict
 
-    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=()):
-        return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
+    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None):
+        return Verdict("confirm", "risk 0.90 >= 0.6", 0.9, flagged=True)
 
     from workforme.server import dispatch
 

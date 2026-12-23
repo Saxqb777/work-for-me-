@@ -25,6 +25,7 @@ from ..commands import (
 )
 from ..elements import _clean_text
 from ..act.keys import normalize_key
+from ..safety import trust
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..tasks.routines import Recording
 from ..tasks.teach import TeachRecorder
@@ -156,6 +157,9 @@ class WireGate(SafetyGate):
 
     async def ask(self, cmd, verdict):
         s = self.s
+        if self.wants is not None and verdict.kinds:  # the user's own job: in plain words
+            summary = trust.question(cmd, verdict.kinds, verdict.lands, self.typed_line, self.held)
+            return await ask_user(s, summary, s.cmd_id)
         # A floor on the target names what the line lands on: `press space
         # (button "Delete selected")`, `press #2 (button "OK" in dialog ...)`.
         target = (
@@ -229,6 +233,8 @@ def scripted(spec: str | None) -> bool:
 # there: nothing moves the real mouse).
 WEB_INK = "#2140B8"
 WEB_ACT_TIMEOUT_S = 5.0
+# How long a click waits for the name of what is under it (an app that hangs).
+AX_AT_TIMEOUT_S = 0.5
 WEB_ACTIONS = {"el_press": "press", "el_type": "type", "el_focus": "focus"}
 WEB_ERRORS = {
     "stale_target": "stale_target",
@@ -534,6 +540,31 @@ class SessionBrain(Brain):
         """The target app when the session has one (input goes only there),
         else the app the client reports in front."""
         return self.executor.s.target_app or self.frontmost_app()
+
+    def fixed_app(self):
+        return self.executor.s.target_app
+
+    def input_app(self):
+        """The target app; in Background the app the last `open` or click
+        named, since keys go there while another app may be in front."""
+        s = self.executor.s
+        if not s.target_app and s.mode == "background" and self._keys_to:
+            return self._keys_to
+        return self.notes_app()
+
+    async def element_at(self, x, y, frame):
+        """The element under a point of the client's screen and its app, from
+        its accessibility tree: untrusted app text, read by the safety gate."""
+        s = self.executor.s
+        if "ax.at" not in s.capabilities or s.local:
+            return None, None
+        key = "ax_" + uuid.uuid4().hex
+        reply = await s.request(key, "ax.query", AX_AT_TIMEOUT_S, query_id=key, x=int(x), y=int(y))
+        if not isinstance(reply, dict):
+            return None, None
+        els = [e for e in reply.get("elements") or [] if isinstance(e, dict) and isinstance(e.get("role"), str)]
+        app = reply.get("app")
+        return (els[0] if els else None), (app if isinstance(app, str) and app.strip() else None)
 
     def _note_focus_moved(self):
         # Kept on the session, not this brain: each task (and each Insert)

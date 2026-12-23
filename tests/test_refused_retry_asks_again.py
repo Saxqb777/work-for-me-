@@ -18,6 +18,9 @@ from brain_host import as_brain_host
 from test_background_recovery import planner, refuse
 from test_server import DELETE, ack, client, send, until
 
+# The strict rules: what they catch in a job that is not the user's own words.
+pytestmark = pytest.mark.usefixtures("not_the_users_job")
+
 
 async def answer(ws, approved):
     q = await until(ws, "confirm.request")  # fails if a command is posted before the question

@@ -140,8 +140,8 @@ struct SettingsView: View {
         Section(header: FormHeader("Safety")) {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Everything else runs without asking. Off: Work For Me never asks.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("Ask before anything I didn't ask for that can't be undone")
+                    Text("Saying \u{201C}send it\u{201D} is your OK to send. Paying, deleting and passwords ask once, and you can just say yes. Opening, clicking, typing and saving never ask. Off: it never asks at all.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Stepper(value: $state.countdown, in: 5...60, step: 5) {
@@ -372,7 +372,7 @@ struct SettingsView: View {
     var shortcuts: some View {
         Form {
             Section(header: FormHeader("Keys")) {
-                LabeledContent("Push to talk (hold)") {
+                LabeledContent("On and off") {
                     ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
@@ -417,7 +417,7 @@ struct SettingsView: View {
                     }
                 }
                 LabeledContent("Format") { Text("24 kHz mono, 40 ms chunks").font(T.mono).foregroundStyle(P.ink2) }
-                Text("The microphone opens while you hold the talk keys, and stays open while Live is on. A chosen microphone that is unplugged falls back to the system default.")
+                Text("The microphone is open only while Work For Me is on. While it is on it cannot tell your voice from someone else's, so switch it off in meetings. It switches itself off when your Mac locks or sleeps. A chosen microphone that is unplugged falls back to the system default.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
             Section(header: FormHeader("Speech to text")) {
@@ -476,9 +476,9 @@ struct SettingsView: View {
                 }
                 .disabled(!state.voiceOn)
                 Text(state.voiceEngine == .system
-                     ? "Spoken on this Mac: no key, nothing leaves your computer. The talk keys or Esc stop it at once."
+                     ? "Spoken on this Mac: no key, nothing leaves your computer. Esc stops it at once."
                      : (KeychainStore.has(account: "OPENAI_API_KEY")
-                        ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. The talk keys or Esc stop it at once."
+                        ? "Each reply's text goes to OpenAI with your OpenAI key and plays as it streams. Esc stops it at once."
                         : "Needs an OpenAI key (Settings > Models). Until then replies are spoken on this Mac."))
                     .font(T.callout).foregroundStyle(P.ink2)
             }

@@ -319,7 +319,7 @@ def test_a_declined_shortcut_is_never_sent(monkeypatch):
             capture="screen",
         )
     )
-    assert asked == ['action shortcut.run name="Clean Desktop"']
+    assert asked == ["Run this Shortcut? It wants to run “Clean Desktop”."]
     assert got == []
 
 

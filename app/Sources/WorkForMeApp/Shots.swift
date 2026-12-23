@@ -29,7 +29,7 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "receipt", "receipt-voice", "receipt-job", "receipt-ok", "receipt-demo":
+        case "receipt", "receipt-voice", "receipt-on", "receipt-heard", "receipt-job", "receipt-ok", "receipt-demo":
             switch name {
             case "receipt":  // idle: no job in hand, recent jobs below
                 state.tasks.removeAll { $0.state == "active" }
@@ -38,6 +38,15 @@ enum Shots {
                 state.tasks.removeAll { $0.state == "active" }
                 state.label = .idle
                 state.brainReportsVoiceLocal = nil
+            case "receipt-on":  // switched on, nothing said yet
+                state.tasks.removeAll { $0.state == "active" }
+                state.label = .listening
+                state.listening = true
+            case "receipt-heard":  // something said while the job runs
+                state.label = .working
+                state.tasks[0].steps[2].status = .active
+                state.listening = true
+                state.heard = "and tell it to keep it to 5 bullets"
             case "receipt-job":
                 state.label = .working
                 state.tasks[0].steps[2].status = .active
@@ -59,14 +68,16 @@ enum Shots {
                 state.keyIsSaved = { _ in false }
             }
             w = transparentWindow(ReceiptView(state: state))
-        case "bar", "bar-listening":
-            if name == "bar-listening" {
-                state.listening = true
-                state.overlay.model.transcript("open chat, get the Q3 deck, ask Claude to sum it up")
-            } else {
-                state.draft = "open chat, get the Q3 deck, ask Claude to sum it up"
-            }
+        case "bar":
+            state.draft = "open chat, get the Q3 deck, ask Claude to sum it up"
             w = transparentWindow(CommandBarView(state: state))
+        case "menu-icons":  // off, on, off with a job, on with a job
+            w = transparentWindow(HStack(spacing: 14) {
+                ForEach(0..<4, id: \.self) { i in
+                    Image(nsImage: StatusIcon.image(on: i % 2 == 1, working: i > 1)).renderingMode(.template)
+                        .foregroundStyle(P.ink).scaleEffect(3).frame(width: 60, height: 60)
+                }
+            }.padding(20).background(P.surface))
         case _ where name == "jobs" || name.hasPrefix("jobs-"):
             let tab = JobsTab.allCases.first { name == "jobs-" + $0.rawValue.lowercased() || name.hasPrefix("jobs-" + $0.rawValue.lowercased() + "-") } ?? .jobs
             BrainCLI.sample = sampleAnswer

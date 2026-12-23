@@ -285,8 +285,7 @@ def test_a_step_it_cannot_undo_stops_the_walk(monkeypatch):
         async with client("background") as (ws, s):
             await send(ws, "client.state", held=[], frontmost_app="Safari", pointer={"x": 1, "y": 1})
             await send(ws, "input.text.append", text="press return")
-            ask = await until(ws, "confirm.request")  # Return may send: the gate asks
-            await send(ws, "confirm.reply", confirm_id=ask["confirm_id"], approved=True)
+            # Return may have sent something, so it is never undone.
             await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
             await asyncio.wait_for(s.job, 1)
             await send(ws, "input.text.append", text="scroll down")

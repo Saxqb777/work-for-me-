@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "actions"],
+  "x-capabilities": ["ax.query", "ax.at", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "actions"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "off_target_app", "action_unknown", "action_invalid", "action_app_missing", "action_not_found", "action_not_allowed", "action_failed", "action_timeout"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay", "workspace", "apple-events", "shortcuts"],
   "x-actions": {
@@ -105,10 +105,10 @@
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
           "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
-          "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
+          "live.start", "live.stop", "listen.set", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "spend.updated", "error",
-          "live.state", "live.transcript", "live.activity", "ax.query"
+          "live.state", "listen.state", "live.transcript", "live.activity", "ax.query"
         ]},
         "id": {"type": "string", "minLength": 1, "maxLength": 128},
         "session": {"type": ["string", "null"], "maxLength": 128},
@@ -127,6 +127,7 @@
         {"if": {"properties": {"type": {"const": "media.frame.meta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/FrameMeta"}}}},
         {"if": {"properties": {"type": {"const": "live.start"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/LiveStart"}}}},
         {"if": {"properties": {"type": {"const": "live.stop"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/Empty"}}}},
+        {"if": {"properties": {"type": {"const": "listen.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ListenSet"}}}},
         {"if": {"properties": {"type": {"const": "ax.result"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXResult"}}}},
         {"if": {"properties": {"type": {"const": "ax.elements"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/AXElements"}}}},
         {"if": {"properties": {"type": {"const": "memory.set"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/MemorySet"}}}},
@@ -145,6 +146,7 @@
         {"if": {"properties": {"type": {"const": "spend.updated"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/SpendUpdated"}}}},
         {"if": {"properties": {"type": {"const": "error"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/Error"}}}},
         {"if": {"properties": {"type": {"const": "live.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveState"}}}},
+        {"if": {"properties": {"type": {"const": "listen.state"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/ListenState"}}}},
         {"if": {"properties": {"type": {"const": "live.transcript"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveTranscript"}}}},
         {"if": {"properties": {"type": {"const": "live.activity"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/LiveActivity"}}}},
         {"if": {"properties": {"type": {"const": "ax.query"}}}, "then": {"$ref": "#/$defs/BrainEnvelope", "properties": {"data": {"$ref": "#/$defs/AXQuery"}}}}
@@ -562,6 +564,24 @@
       },
       "examples": [{"on": true, "provider": "fake-live", "fps": 1, "audio_rate": 24000}]
     },
+    "ListenSet": {
+      "x-events": ["listen.set"], "x-direction": "client-to-brain", "x-swift": "ListenSet",
+      "description": "The one switch. On: the client streams the microphone (binary kind 2) with no input.audio.end; the brain finds each thing said, transcribes it on this computer and acts on it. Off: the client has closed the microphone, and what was running stops. A client starts with it off and sends it again after a reconnect.",
+      "type": "object", "required": ["on"], "additionalProperties": false,
+      "properties": {"on": {"type": "boolean"}},
+      "examples": [{"on": true}, {"on": false}]
+    },
+    "ListenState": {
+      "x-events": ["listen.state"], "x-direction": "brain-to-client", "x-swift": "ListenState",
+      "description": "Whether the brain listens. on: false also comes unasked (the user said go to sleep, or listening cannot work: error says why); the client closes the microphone at once. heard: words just acted on (a job, an answer, or more for the running job).",
+      "type": "object", "required": ["on"], "additionalProperties": false,
+      "properties": {
+        "on": {"type": "boolean"},
+        "heard": {"type": "string"},
+        "error": {"type": "string"}
+      },
+      "examples": [{"on": true}, {"on": true, "heard": "Open Teams"}, {"on": false, "error": "Listening stopped"}]
+    },
     "LiveTranscript": {
       "x-events": ["live.transcript"], "x-direction": "brain-to-client", "x-swift": "LiveTranscript",
       "type": "object", "required": ["role", "text"], "additionalProperties": false,
@@ -576,10 +596,15 @@
     },
     "AXQuery": {
       "x-events": ["ax.query"], "x-direction": "brain-to-client", "x-swift": "AXQuery",
-      "description": "Only sent to clients whose session.create capabilities include ax.query. The answer holds only the bound target app's elements, or the frontmost app's in a session without a target.",
+      "description": "Only sent to clients whose session.create capabilities include ax.query. The answer holds only the bound target app's elements, or the frontmost app's in a session without a target. With x and y (screenshot pixels; only to clients with ax.at) it holds the one control under that point and app names the app it belongs to; no elements when nothing readable is there.",
       "type": "object", "required": ["query_id"], "additionalProperties": false,
-      "properties": {"query_id": {"type": "string"}, "app": {"type": ["string", "null"]}},
-      "examples": [{"query_id": "ax_1"}]
+      "properties": {
+        "query_id": {"type": "string"},
+        "app": {"type": ["string", "null"]},
+        "x": {"type": "integer"},
+        "y": {"type": "integer"}
+      },
+      "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "x": 640, "y": 410}]
     }
   }
 }

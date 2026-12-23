@@ -221,12 +221,13 @@ def test_a_replayed_send_still_asks_and_a_denial_stops(tmp_path, monkeypatch, ap
     async def run():
         async with client(tmp_path, monkeypatch, mode="background") as c:
             p = planner(monkeypatch, 'press #3\ndone "sent"\n')
-            assert (await c.ask("send this"))["state"] == "done"
+            # The words never say to send: Send asks, and a yes is for that job only.
+            assert (await c.ask("finish this"))["state"] == "done"
             taught = len(p.calls)
-            await c.say("save that as send it")
+            await c.say("save that as wrap up")
             n = len(c.data("confirm.request"))
             c.approve = approved
-            done = await c.ask("do send it")
+            done = await c.ask("do wrap up")
             assert len(c.data("confirm.request")) == n + 1  # never skipped on replay
             assert done["state"] == ("done" if approved else "stopped")
             assert len(p.calls) == taught  # replayed without the model; a denial is never re-planned

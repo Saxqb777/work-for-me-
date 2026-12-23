@@ -173,6 +173,7 @@ fn client_payloads_round_trip_with_every_field() {
     check::<ClientState>(&s, "ClientState");
     check::<FrameMeta>(&s, "FrameMeta");
     check::<LiveStart>(&s, "LiveStart");
+    check::<ListenSet>(&s, "ListenSet");
     check::<AxElement>(&s, "AXElement");
     check::<AxElements>(&s, "AXElements");
     check::<AxResult>(&s, "AXResult");
@@ -191,6 +192,7 @@ fn brain_payloads_round_trip_with_every_field() {
     check::<ClockReport>(&s, "ClockReport");
     check::<InkDraw>(&s, "InkDraw");
     check::<LiveState>(&s, "LiveState");
+    check::<ListenState>(&s, "ListenState");
     check::<LiveTranscript>(&s, "LiveTranscript");
     check::<LiveActivity>(&s, "LiveActivity");
 }

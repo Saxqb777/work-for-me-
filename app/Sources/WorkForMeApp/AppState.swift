@@ -125,15 +125,20 @@ enum ConnectionStatus: Equatable { case off, connecting, connected, unreachable(
 /// The brain uses Listening between tasks even when the client microphone is closed.
 struct MenuBarActivity {
     let label: BuddyState
+    /// The switch is on (or Live, which has a microphone of its own).
     let microphoneOpen: Bool
+    /// Live sends the screen and the voice all the time.
+    var live = false
 
     var displayLabel: BuddyState {
         guard label == .idle || label == .listening else { return label }
         return microphoneOpen ? .listening : .idle
     }
 
+    /// The screen goes to the model now. An open microphone alone sends
+    /// nothing: the words are made out on this Mac, and only a job goes out.
     var isActive: Bool {
-        microphoneOpen || label == .thinking || label == .working || label == .waiting
+        live || label == .thinking || label == .working || label == .waiting
     }
 }
 
@@ -157,9 +162,9 @@ final class AppState: ObservableObject {
                 active.close()
                 session = nil
                 status = .off
-                // Live sends no request that would reconnect: without a new
-                // session its open mic would stream to nothing.
-                if live { connect() }
+                // Live and the switch send no request that would reconnect:
+                // without a new session an open mic would stream to nothing.
+                if live || listening { connect() }
             }
         }
     }
@@ -296,7 +301,7 @@ final class AppState: ObservableObject {
     /// "Play a test reply" (onboarding and Settings > Voice): one fixed line in
     /// the picked voice. No microphone, no brain. The cloud voice sends only
     /// this line to OpenAI, and only with its key saved; otherwise it plays on this Mac.
-    static let testReplyText = "Hi, I'm Work For Me. Hold the talk keys and tell me what to do."
+    static let testReplyText = "Hi, I'm Work For Me. Switch me on and tell me what to do."
     var testVoice: SpeechEngine?
 
     func playTestReply(_ text: String = AppState.testReplyText) {
@@ -351,7 +356,11 @@ final class AppState: ObservableObject {
     @Published var label: BuddyState = .idle
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
+    /// The switch. On: the microphone is open and what you say gets done,
+    /// until it is off again. Never saved: the app always starts with it off.
     @Published var listening = false
+    /// The words it last acted on, while the switch is on.
+    @Published var heard: String?
     @Published var live = false
     @Published var liveDetail: String?
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
@@ -397,7 +406,26 @@ final class AppState: ObservableObject {
     var pendingText: [PendingText] = []
     var forcedMode: InputMode?
     var session: ClientSession?
-    let mic = MicStreamer()
+    var mic: MicSource = MicStreamer()
+    /// May the microphone open? macOS asks the first time. Replaced in tests.
+    var micAccess: (@escaping (Bool) -> Void) -> Void = { done in
+        switch MicStreamer.permission {
+        case .authorized: done(true)
+        case .notDetermined: AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { done(ok) } }
+        default: done(false)
+        }
+    }
+    var openMicrophonePrivacy: () -> Void = { PermissionsModel.open("Privacy_Microphone") }
+    /// Settings > Voice, where the speech model downloads (set by the app delegate).
+    var openVoiceSettings: () -> Void = {}
+    /// macOS is asking about the microphone.
+    private var askingForMic = false
+    /// On was sent and not answered yet: an "off" that comes first answers
+    /// the switch as it was before.
+    private var awaitingOn = false
+    private var lastToggle = Date.distantPast
+    /// The screen went dark during a job: off once the job is over.
+    private var offAfterJob = false
     var audioSeq: UInt32 = 0
     var confirmStarted: [String: Date] = [:]
     /// The brain session task and command ids belong to (set on connect).
@@ -498,13 +526,13 @@ final class AppState: ObservableObject {
     /// company from the recipients. The setting alone never counts.
     var voiceStaysLocal: Bool { BrainLaunch.Voice.staysLocal(brainReported: brainReportsVoiceLocal) }
 
-    /// True while holding the talk keys can only fail: no model on this Mac
-    /// and no saved key that turns speech into text. Never said of a brain
-    /// someone else runs: it has its own keys.
-    var cannotHear: Bool {
-        autoStartBrain && !live && !voiceKeptLocal && !voiceStaysLocal
-            && CloudSpeech.company(provider: provider, keySaved: keyIsSaved) == nil
-    }
+    /// True while the switch can only fail: an open microphone is made into
+    /// words on this Mac, never by a company, and no model here can do it yet.
+    /// Never said of a brain someone else runs: it has its own model.
+    var cannotHear: Bool { autoStartBrain && !live && !voiceKeptLocal && !voiceStaysLocal }
+
+    /// Only Live sends the voice to a company.
+    private var voiceSent: Bool { live || wantsLive }
 
     /// "Voice stays on this Mac" turned on or off: Live streams the microphone
     /// to its model, so turning it on ends Live; then restart our brain.
@@ -543,20 +571,20 @@ final class AppState: ObservableObject {
     }
 
     var disclosureText: String {
-        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, voiceSent: !cannotHear, memoryOn: companion.memoryEnabled)
+        Disclosure.firstRun(recipients: shownRecipients, voiceLocal: voiceStaysLocal, voiceSent: voiceSent, memoryOn: companion.memoryEnabled)
     }
 
     /// The app Private mode shares, nil when none is picked.
     var sharedApp: String? { privateApp.isEmpty ? nil : privateApp }
 
     var menuBarActivity: MenuBarActivity {
-        MenuBarActivity(label: status == .connected ? label : .idle, microphoneOpen: listening || live)
+        MenuBarActivity(label: status == .connected ? label : .idle, microphoneOpen: listening || live, live: live)
     }
 
     /// The streaming indicator line, while connected.
     var sendingText: String {
         Disclosure.indicator(capture: captureMode, targetApp: sharedApp, recipients: recipients(includeLive: live),
-                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal, voiceSent: !cannotHear)
+                             active: menuBarActivity.isActive, voiceLocal: voiceStaysLocal, voiceSent: voiceSent)
     }
 
     /// Apps Private mode can share: running apps with a Dock icon, not Work For Me.
@@ -644,6 +672,7 @@ final class AppState: ObservableObject {
         guard disclosureAccepted else {
             status = .off
             needsDisclosure = true
+            closeSwitch()
             showDisclosure()
             return
         }
@@ -652,7 +681,7 @@ final class AppState: ObservableObject {
             status = .unreachable(why)
             brainNote = why
             failPending(why)
-            endLiveWithoutSession()
+            nobodyToTalkTo(why)
             return
         }
         status = .connecting
@@ -679,7 +708,7 @@ final class AppState: ObservableObject {
                 self.brainNote = why
                 self.status = .unreachable(why)
                 self.failPending(why)
-                self.endLiveWithoutSession()
+                self.nobodyToTalkTo(why)
             case .alreadyRunning:
                 self.brainNote = nil
                 self.openSession(at: url)
@@ -687,7 +716,7 @@ final class AppState: ObservableObject {
                 self.brainNote = why
                 self.status = .unreachable(why)
                 self.failPending(why)
-                self.endLiveWithoutSession()
+                self.nobodyToTalkTo(why, retrying: self.reconnectAttempt > 0)
                 if self.reconnectAttempt > 0 { self.recover(after: why) }  // a retry that failed: the next one
             }
         }
@@ -703,9 +732,14 @@ final class AppState: ObservableObject {
     }
 
     /// No session can open (the brain did not start, for example after a
-    /// mode change reconnected Live): Live turns off and closes the mic
-    /// instead of showing Listening with audio going nowhere.
-    private func endLiveWithoutSession() {
+    /// mode change reconnected Live): Live and the switch turn off and close
+    /// the mic instead of showing Listening with audio going nowhere. While
+    /// it still tries again by itself, the switch stays on.
+    private func nobodyToTalkTo(_ why: String, retrying: Bool = false) {
+        if listening && !retrying {
+            closeSwitch()
+            showProblem(why)
+        }
         guard live else { return }
         endLive(notify: false)
         overlay.model.showError("No brain to talk to: Live is off")
@@ -770,7 +804,7 @@ final class AppState: ObservableObject {
             brainNote = why
             status = .unreachable(why)
             failPending(why)
-            endLiveWithoutSession()
+            nobodyToTalkTo(why, retrying: reconnectAttempt > 0)
             if reconnectAttempt > 0 { recover(after: why) }
             return
         } else {
@@ -833,6 +867,15 @@ final class AppState: ObservableObject {
             } else if self.live {
                 self.endLive(notify: false)
             }
+            if self.listening { self.tellOn(s) }  // on before the connection: on after it
+        }
+        s.events.listening = { [weak self, weak s] l in
+            guard let self, let s, self.session === s else { return }
+            self.brainListens(l)
+        }
+        s.events.stoppedEverything = { [weak self, weak s] in
+            guard let self, let s, self.session === s else { return }
+            self.closeSwitch()  // Esc twice: off too
         }
         s.events.disconnected = { [weak self, weak s] why in
             // A session we closed on purpose (reconnect, demo) reports late; ignore it.
@@ -844,7 +887,11 @@ final class AppState: ObservableObject {
             self.status = .unreachable(why)
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
-            if lost { self.recover(after: why) }
+            if lost {
+                self.recover(after: why)
+            } else if self.listening {
+                self.nobodyToTalkTo(why)
+            }
         }
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
@@ -948,9 +995,132 @@ final class AppState: ObservableObject {
         connect()
     }
 
+    /// The receipt's Stop: the job ends. With the switch on it keeps listening.
     func stop() {
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
+        if listening { session?.stopJob() } else { session?.userStop() }
+    }
+
+    /// The extra stop shortcut, like Esc twice: the job ends and the switch goes off.
+    func stopEverything() {
+        pendingText.removeAll()
         session?.userStop()
+        closeSwitch()
+    }
+
+    // MARK: - The switch
+
+    /// The menu-bar icon, the shortcut and the command bar's microphone. The
+    /// second click of a double click does not undo the first.
+    func toggleListening() {
+        guard Date().timeIntervalSince(lastToggle) > 0.4 else { return }
+        lastToggle = Date()
+        if listening || live { switchOff() } else { switchOn() }
+    }
+
+    func switchOn() {
+        guard !listening, !askingForMic else { return }
+        session?.stopSpeaking()
+        if live { endLive(notify: true) }
+        guard disclosureAccepted else {
+            needsDisclosure = true
+            showDisclosure()
+            return
+        }
+        guard !cannotHear else {
+            openVoiceSettings()
+            return
+        }
+        askingForMic = true
+        micAccess { [weak self] allowed in
+            guard let self else { return }
+            self.askingForMic = false
+            guard allowed else {
+                self.showProblem("Work For Me may not use the microphone yet. Turn it on in System Settings > Privacy & Security > Microphone, then switch it on again.")
+                self.openMicrophonePrivacy()
+                return
+            }
+            self.openMicrophone()
+        }
+    }
+
+    private func openMicrophone() {
+        guard !listening, !live else { return }
+        mic.pickDevice = { [weak self] in self?.chosenMicrophone }
+        mic.onLevel = nil
+        mic.onChunk = stream()
+        mic.onLost = { [weak self] in
+            guard let self, self.listening else { return }
+            self.switchOff()
+            self.showProblem("The microphone went away, so listening is off. Switch it on again when it is back.")
+        }
+        do { try mic.start() } catch {
+            showProblem("No microphone could be opened. Check Settings > Voice, or plug one in, then switch it on again.")
+            return
+        }
+        heard = nil
+        listening = true
+        if answerIsProblem { answer = nil }  // what went wrong before is over
+        overlay.model.set(state: .listening)
+        if let session, status == .connected { tellOn(session) } else if status != .connecting { connect() }
+    }
+
+    /// The microphone's chunks, to whichever session is open, on the main queue.
+    private func stream() -> (Data) -> Void {
+        { [weak self] c in
+            DispatchQueue.main.async {
+                guard let self, self.listening || self.live else { return }
+                self.audioSeq &+= 1
+                self.session?.sendAudio(c, seq: self.audioSeq)
+            }
+        }
+    }
+
+    private func tellOn(_ s: ClientSession) {
+        awaitingOn = true
+        s.setListening(true)
+    }
+
+    /// Off: the microphone closes, what was running stops, and it sleeps.
+    func switchOff() {
+        if live { setLive(false) }
+        guard listening else { return }
+        closeSwitch()
+        pendingText.removeAll()
+        session?.setListening(false)
+        overlay.model.set(state: .idle)
+    }
+
+    /// The Mac locks or goes to sleep: nobody is there to talk to it.
+    func screenWentDark() {
+        if current == nil { switchOff() } else { offAfterJob = listening }  // a long job goes on
+    }
+
+    func screenIsBack() { offAfterJob = false }
+
+    /// The app's own side of off: nothing hears any more.
+    private func closeSwitch() {
+        awaitingOn = false
+        offAfterJob = false
+        guard listening else { return }
+        listening = false
+        heard = nil
+        mic.stop()
+    }
+
+    /// The brain: on or off, and the words it acts on. Off comes unasked
+    /// after "go to sleep", or with the reason it cannot listen.
+    func brainListens(_ l: ListenState) {
+        guard listening else { return }
+        if let words = l.heard, !words.isEmpty { heard = words }
+        if l.on {
+            awaitingOn = false
+            return
+        }
+        if awaitingOn && l.error == nil { return }
+        closeSwitch()
+        overlay.model.set(state: .idle)
+        if let why = l.error { showProblem(why) }
     }
 
     // MARK: - Live
@@ -975,14 +1145,11 @@ final class AppState: ObservableObject {
             showDisclosure()
             return
         }
-        if listening { stopListening() }
+        if listening { switchOff() }
         mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
-        mic.onChunk = { [weak self] c in
-            guard let self, self.live else { return }
-            self.audioSeq &+= 1
-            self.session?.sendAudio(c, seq: self.audioSeq)
-        }
-        mic.deviceID = chosenMicrophone
+        mic.onChunk = stream()
+        mic.onLost = { [weak self] in self?.endLive(notify: true) }
+        mic.pickDevice = { [weak self] in self?.chosenMicrophone }
         do { try mic.start() } catch {
             overlay.model.showError("Microphone unavailable")
             return
@@ -1001,37 +1168,6 @@ final class AppState: ObservableObject {
         if notify { session?.stopLive() }
         overlay.model.setMicLevel(0)
         overlay.model.set(state: .idle)
-    }
-
-    /// Push to talk: hold ⌃Space. In Live mode the mic is already open.
-    func startListening() {
-        session?.stopSpeaking()  // the talk shortcut silences Work For Me at once
-        guard !listening, !live else { return }
-        guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
-        if session == nil || status != .connected { connect() }
-        session?.resumeInput()
-        mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
-        mic.onChunk = { [weak self] c in
-            guard let self else { return }
-            self.audioSeq &+= 1
-            self.session?.sendAudio(c, seq: self.audioSeq)
-        }
-        mic.deviceID = chosenMicrophone
-        do {
-            try mic.start()
-            listening = true
-            overlay.model.set(state: .listening)
-        } catch {
-            overlay.model.showError("Microphone unavailable")
-        }
-    }
-
-    func stopListening() {
-        guard listening, !live else { return }
-        mic.stop()
-        listening = false
-        session?.endAudio()
-        overlay.model.set(state: .thinking)
     }
 
     // MARK: - Companion: microphone, answer, memory
@@ -1073,11 +1209,13 @@ final class AppState: ObservableObject {
     func recover(after why: String) {
         guard disclosureAccepted else {
             reconnectAttempt = 0
+            closeSwitch()
             return
         }
         reconnectAttempt += 1
         guard let delay = reconnectPolicy.delay(before: reconnectAttempt) else {
             reconnectAttempt = 0
+            closeSwitch()  // nobody is left to talk to
             notify(.gaveUp(reason: why, tries: reconnectPolicy.tries), state: .error)
             return
         }
@@ -1162,10 +1300,11 @@ final class AppState: ObservableObject {
         demoProgress(t)
         if capWaits, current == nil {  // after the job's last words have arrived
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                guard let self, self.capWaits, self.current == nil, !self.listening else { return }
+                guard let self, self.capWaits, self.current == nil else { return }
                 self.connect()
             }
         }
+        if offAfterJob, current == nil { switchOff() }
     }
 
     func spendUpdated(_ s: SpendUpdated) {
@@ -1178,7 +1317,7 @@ final class AppState: ObservableObject {
     /// cap it started with; the new one counts from the next job.
     func capChanged() {
         guard session != nil else { return }
-        if current != nil || listening { capWaits = true } else { connect() }
+        if current != nil { capWaits = true } else { connect() }
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {

@@ -14,6 +14,7 @@ from collections import deque
 from contextlib import AsyncExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from io import BytesIO
+from types import SimpleNamespace
 
 from PIL import Image
 
@@ -49,6 +50,7 @@ from ..types import Frame
 from ..spend import SpendLog, call_cost, model_label, money
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, ask_user, scripted
 from . import routines
+from .listening import Listening
 
 
 @dataclass(eq=False)
@@ -329,6 +331,9 @@ class Session:
         self.early = None
         self.early_plan: EarlyPlan | None = None
         self.warming = None  # the chosen provider getting ready (warm_provider)
+        self.listening = Listening(self)  # the switch (listen.set)
+        self._checker = None  # judges whether words heard were meant for the app
+        self._limit = None  # the running job's time limit (asyncio.Timeout)
         self.display = 0
         self.live = None
         # Set from session.create: the app the client aims input at, if any.
@@ -648,6 +653,11 @@ class Session:
                 raise ValueError("invalid PCM16")
             self.live.feed_audio(payload)
             return
+        if kind == 2 and self.listening.on:
+            if len(payload) % 2:
+                raise ValueError("invalid PCM16")
+            self.listening.feed(payload)
+            return
         if kind == 2:
             if len(payload) % 2:
                 self.drop_audio()
@@ -850,7 +860,13 @@ class Session:
                 return
             if not self.guard_tripped():
                 await self.start(text, user=True)  # spoken by the user
-        except MissingSTTKey as exc:
+        except Exception as exc:
+            await self.speech_failed(exc, failure)
+
+    async def speech_failed(self, exc: Exception, failure: str | None = None) -> None:
+        """Say why something said did not become a job. `failure`: what to say
+        when the words were understood and the rest went wrong."""
+        if isinstance(exc, MissingSTTKey):
             self.last_error = str(exc)
             await self.emit(
                 "error",
@@ -858,7 +874,7 @@ class Session:
                 message=f"No key for {exc.vendor_label} speech to text. Add it in Settings > Models, or pick "
                 "a speech model on this Mac in Settings > Voice. You can still type.",
             )
-        except AudioTooLong as exc:
+        elif isinstance(exc, AudioTooLong):
             # DeepSeek takes 120 s at most: say so instead of failing silently.
             self.last_error = str(exc)
             await self.emit(
@@ -867,15 +883,15 @@ class Session:
                 message=f"That was {math.ceil(exc.seconds)} s of speech; {exc.vendor_label} transcribes at most "
                 f"{exc.limit_s:.0f} s at a time. Nothing was sent. Say it in shorter parts, or type it.",
             )
-        except LocalSpeechError as exc:
+        elif isinstance(exc, LocalSpeechError):
             self.last_error = str(exc)
             await self.emit("error", code="audio", message=str(exc))
-        except MissingKey as exc:
+        elif isinstance(exc, MissingKey):
             # Speech was recognized; the model has no key. Same code and words
             # as a typed request, so the app can send the user to Settings.
             self.last_error = str(exc)
             await self.emit("error", code="missing_key", message=str(exc))
-        except Exception as exc:
+        else:
             self.last_error = f"{type(exc).__name__}: {exc}"[:300]  # local only, for logs and benches
             await self.emit("error", code="audio", message=failure or _transcription_error(self.cfg.stt, exc))
 
@@ -914,6 +930,14 @@ class Session:
                 # Readers wake on a push; this frame may only match now that
                 # its capture time is known (_settle, ring.shows_after).
                 self.ring.notify()
+            case "listen.set":
+                if not isinstance(d["on"], bool):
+                    raise ValueError("invalid listen switch")
+                if d["on"]:
+                    await self.listening.turn_on()
+                else:
+                    await self.listening.sleep()
+                    await self.listening.tell()
             case "input.audio.end":
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -984,6 +1008,9 @@ class Session:
                 await self.stop()
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
+                    await self.listening.turn_off()  # and the switch goes off
+                elif self.listening.on:
+                    await self.label("Listening")  # only the job stopped
             case "routines.set":
                 if "routines" not in self.capabilities:
                     raise ValueError("routines unavailable")
@@ -1271,10 +1298,42 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0])
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, early=None):
+    def pointer_now(self):
+        """Where the client last reported the pointer, for a spoken "click"."""
+        return _point(self.state.get("pointer"))
+
+    def checker(self):
+        """The decider that reads whether words were meant for the app."""
+        if self._checker is None:
+            self._checker = get_decider(self.cfg.decider, self.cfg)
+            self.meter(SimpleNamespace(provider=getattr(self._checker, "provider", None), decider=None))
+        return self._checker
+
+    def add_to_job(self, text, unsure=False):
+        """The user says `text` while a job runs: that job's brain when it
+        takes the words, else None. Only the user's own job, planned by a
+        model, can: never another agent's, an instant step or a replay."""
+        b = self.planning
+        if b is None or b.gate.wants is None or not self.turn_busy() or getattr(b, "replaying", False):
+            return None
+        b.tell(text)
+        # More to do gets more turns and time.
+        turns, seconds = self.cfg.limits_for(self.mode, text)
+        if isinstance(b.cfg, BrainConfig):
+            b.cfg = replace(b.cfg, max_turns=b.cfg.max_turns + turns, max_seconds=b.cfg.max_seconds + seconds)
+        limit = self._limit
+        if limit is not None and limit.when() is not None and not limit.expired():
+            limit.reschedule(limit.when() + seconds)
+        return b
+
+    async def start(
+        self, text, mode=None, provider=None, decider=None, key=None, user=False, early=None, maybe_not=None
+    ):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not.
+        maybe_not: the line that lets the planner ignore words that may not
+        have been meant for it (listening.MAYBE_NOT).
         early: an EarlyPlan (plan_early): planned by the model only, never an
         instant command or a routine (None is returned instead), and the
         brain's acting lines wait for its release."""
@@ -1367,6 +1426,13 @@ class Session:
                 self.routine_book().record_run(saved.name)
         if not routine:
             self.add_book_hint(b, request or text)
+        if user:
+            # Typed, spoken, scheduled or sent from their phone: their own
+            # words, with those of a routine they taught by the name they said.
+            b.gate.own_job(f"{text}. {request}" if request else text)
+        if maybe_not:
+            b.hints.append(maybe_not)
+            b.may_ignore = True
         if early is not None:
             b.hold = early.hold
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
@@ -1538,13 +1604,14 @@ class Session:
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(seconds):
+            async with asyncio.timeout(seconds) as self._limit:
                 await self.fresh()
                 self.planning = b
                 try:
                     if routine is None:
                         result = await b.run(request or t.title)
                     else:
+                        b.replaying = True  # takes no words until the model plans
                         result = await routines.replay(b, routine)
                         if result is None:
                             if self.guard_tripped() or self.stopping:
@@ -1660,6 +1727,8 @@ class Session:
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh()
                 b = self.brain(decider=decider, model=NoModel())
+                if t.id in self.user_tasks:
+                    b.gate.own_job(t.title)
                 # Frames held by the app: the newest is from before the hold.
                 if (why := await b._wait_frames()) is not None:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
@@ -1838,6 +1907,7 @@ class Session:
 
         if self.live is not None or self.guard_tripped():
             return
+        await self.listening.turn_off()  # Live has the microphone now
         cfg = self.cfg
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
@@ -2028,6 +2098,7 @@ class Session:
         try:
             cancelled = []
             tools = []
+            self.listening.forget()
             self.drop_audio()
             self.audio_overflow = False
             if self.live is not None:
@@ -2069,6 +2140,7 @@ class Session:
             if self.capture:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
+            cleanup.push_async_callback(self.listening.close)
             if self.warming and not self.warming.done():
                 self.warming.cancel()  # a half-started app-server is closed by shared_client
                 with suppress(asyncio.CancelledError):

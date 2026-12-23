@@ -85,12 +85,15 @@ class VoicePipeline:
     # With `early`: close the utterance once that transcript is a whole
     # request, before the hangover runs out (audio/endpoint.py).
     smart_end: bool = False
+    max_utterance_s: float = 20.0
     events: list[VoiceEvent] = field(default_factory=list)
     # Reasons of the final transcriptions that failed (stt_failure_reason).
     stt_failures: list[str] = field(default_factory=list)
     had_final_decision_failure: bool = field(default=False, init=False)
     on_intent: Callable[[str], Awaitable[None] | None] | None = None
     on_final: Callable[[str], Awaitable[None] | None] | None = None
+    on_speech: Callable[[bool], None] | None = None  # speech began (True), or was dealt with (False)
+    on_error: Callable[[Exception], Awaitable[None] | None] | None = None  # a final transcription failed
 
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
         """P(addressed to agent). For partials, batch `intent_complete` in the
@@ -165,11 +168,13 @@ class VoicePipeline:
             current, early = early, None
             await self._final(pcm, rate, start, current)
             self._fired = False
+            if self.on_speech is not None:
+                self.on_speech(False)
 
         try:
             async for pcm, rate in chunks:
                 if vad is None:
-                    vad = EnergyVAD(rate=rate)
+                    vad = EnergyVAD(rate=rate, max_utterance_s=self.max_utterance_s)
                 # Copy the utterance so far only when we can submit it.
                 partial_due = (
                     accept_partials
@@ -179,6 +184,8 @@ class VoicePipeline:
                 fed = False
                 for ev in vad.feed(pcm, emit_speech=partial_due):
                     if ev.kind == "start":
+                        if self.on_speech is not None:
+                            self.on_speech(True)
                         if self.early:
                             # Starts from the floor the VAD has learned, so a
                             # fan heard before the request is not taken for voice.
@@ -244,6 +251,10 @@ class VoicePipeline:
             reason = stt_failure_reason(exc)
             self.stt_failures.append(reason)
             self.events.append(VoiceEvent("stt_error", reason, time.monotonic() - start))
+            if self.on_error is not None:
+                r = self.on_error(exc)
+                if asyncio.iscoroutine(r):
+                    await r
             return
         stt_ms = (time.perf_counter() - t0) * 1000
         if not text:

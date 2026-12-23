@@ -134,17 +134,42 @@ public final class MicrophonePermission: ObservableObject {
     }
 }
 
+/// Where the app gets its sound from: the microphone, or a stand-in in tests.
+public protocol MicSource: AnyObject {
+    /// PCM16 chunks, on the audio thread.
+    var onChunk: ((Data) -> Void)? { get set }
+    var onLevel: ((Double) -> Void)? { get set }
+    /// It closed by itself and could not be opened again (main queue).
+    var onLost: (() -> Void)? { get set }
+    /// The device to open, asked at every start; nil = the system default.
+    var pickDevice: () -> UInt32? { get set }
+    var running: Bool { get }
+    func start() throws
+    func stop()
+}
+
 /// Microphone -> 24 kHz mono PCM16 chunks. Starting it opens the mic (and may
-/// prompt for permission); nothing starts it until the user holds the talk key.
-public final class MicStreamer {
-    let engine = AVAudioEngine()
+/// prompt for permission); nothing starts it until the user switches it on.
+public final class MicStreamer: MicSource {
+    public enum Failure: Error { case noMicrophone }
+
+    /// A new one for every start: an engine keeps the format of the device it
+    /// first saw, and a stopped one can hold the microphone open.
+    var engine = AVAudioEngine()
     var converter: PCMConverter?
     var chunker = PCMChunker()
     public var onChunk: ((Data) -> Void)?
     public var onLevel: ((Double) -> Void)?
+    public var onLost: (() -> Void)?
+    public var pickDevice: () -> UInt32? = { nil }
     public private(set) var running = false
-    /// Core Audio device to open; nil = the system default input.
-    public var deviceID: UInt32?
+    /// Between start and stop, also while a lost microphone is being reopened.
+    private var wanted = false
+    private var changes: NSObjectProtocol?
+    /// Tries to reopen it in a row, and when it last opened.
+    private var retries = 0
+    private var opened: TimeInterval = 0
+    static let retryLimit = 5
 
     public init() {}
 
@@ -152,13 +177,23 @@ public final class MicStreamer {
 
     public func start() throws {
         guard !running else { return }
+        try open()
+        wanted = true
+        retries = 0
+    }
+
+    private func open() throws {
+        engine = AVAudioEngine()
+        chunker = PCMChunker()
         let input = engine.inputNode
-        if var id = deviceID, let unit = input.audioUnit {
+        if var id = pickDevice(), let unit = input.audioUnit {
             // A device that vanished since Settings listed it: keep the default.
             _ = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                                      &id, UInt32(MemoryLayout<UInt32>.size))
         }
         let fmt = input.outputFormat(forBus: 0)
+        // No input device at all: installing a tap would raise an uncaught exception.
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw Failure.noMicrophone }
         converter = PCMConverter(from: fmt)
         input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak self] buf, _ in self?.handle(buf) }
         do {
@@ -170,14 +205,49 @@ public final class MicStreamer {
             throw error
         }
         running = true
+        opened = ProcessInfo.processInfo.systemUptime
+        // Headphones plugged in, AirPods connected, a device unplugged: the
+        // engine stops by itself then, and an open microphone would go deaf.
+        changes = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                         queue: .main) { [weak self] _ in self?.reopen() }
     }
 
     public func stop() {
+        wanted = false  // a reopen still waiting never opens it again
         guard running else { return }
+        close()
+        if let tail = chunker.flush() { onChunk?(tail) }
+    }
+
+    private func close() {
+        if let c = changes { NotificationCenter.default.removeObserver(c) }
+        changes = nil
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         running = false
-        if let tail = chunker.flush() { onChunk?(tail) }
+    }
+
+    /// Opens it again on the device there is now. A device that is still
+    /// settling gets a few tries.
+    private func reopen() {
+        // Still running: the change was somewhere else.
+        guard running, !engine.isRunning else { return }
+        close()
+        if ProcessInfo.processInfo.systemUptime - opened > 10 { retries = 0 }
+        retry()
+    }
+
+    private func retry() {
+        guard retries < Self.retryLimit else {
+            wanted = false
+            onLost?()
+            return
+        }
+        retries += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 * Double(retries)) { [weak self] in
+            guard let self, self.wanted, !self.running else { return }  // stopped, or open again
+            do { try self.open() } catch { self.retry() }
+        }
     }
 
     /// Public so tests can feed generated buffers without a microphone.

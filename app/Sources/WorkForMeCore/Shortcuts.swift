@@ -56,7 +56,7 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
         self.init(keyCode: key, modifiers: mods)
     }
 
-    /// Push to talk, unchanged since 0.1: hold ⌃Space.
+    /// The switch: press ⌃Space once for on, once for off.
     public static let defaultTalk = Shortcut(keyCode: 49, modifiers: [.control])
     /// Open the command box from any app: ⇧⌘Space. Not ⌃⇧Space (the talk
     /// shortcut where macOS holds ⌃Space for input sources), not ⌃⌥ (the
@@ -119,10 +119,10 @@ public struct Shortcut: Codable, Equatable, Hashable, Sendable {
 
 /// What macOS itself holds on this Mac. With more than one keyboard input
 /// source, macOS switches the source on ⌃Space (and ⌃⌥Space), which is also
-/// Work For Me's talk shortcut: holding it then changes the keyboard layout
-/// instead of talking. Pure: the caller reads the two preference values.
+/// Work For Me's talk shortcut: pressing it then changes the keyboard layout
+/// instead of switching Work For Me on. Pure: the caller reads the two preference values.
 public enum SystemShortcuts {
-    /// The talk shortcut on a Mac where macOS holds ⌃Space: hold ⌃⇧Space.
+    /// The talk shortcut on a Mac where macOS holds ⌃Space: ⌃⇧Space.
     public static let fallbackTalk = Shortcut(keyCode: 49, modifiers: [.control, .shift])
 
     /// The enabled input-source shortcuts, from `AppleSymbolicHotKeys` in

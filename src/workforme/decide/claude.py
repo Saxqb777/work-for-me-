@@ -6,9 +6,10 @@ stale?" and "which one did they mean?". The offline checker (local.py) cannot
 see the screen: it answers 0.5 to all of them, so without this a job counts
 as done because the model said so.
 
-Risk stays with the offline checker, exactly as it is without this: instant,
-conservative, and no model can talk it out of asking before a send, a delete
-or a payment.
+Risk stays with the offline rules, so no model can talk the gate out of asking
+before a delete or a payment. In the user's own job the gate does not even ask
+this decider for a score (`offline_risk`): the word list would read the job's
+words ("... and send it") into every click. It judges the step (trust.py).
 """
 
 from __future__ import annotations
@@ -23,11 +24,12 @@ from .structured import StructuredDecider
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 # These can only end or redirect a turn, so a slow check costs more than it saves.
-OFFLINE = frozenset({"risk", "needs_replan", "addressed_to_agent"})
+OFFLINE = frozenset({"risk", "needs_replan"})
 
 
 class ClaudeDecider:
     text_only = False
+    offline_risk = True  # see LocalDecider
 
     def __init__(self, provider: Provider):
         self.provider = provider

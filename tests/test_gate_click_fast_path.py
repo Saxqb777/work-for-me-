@@ -388,6 +388,6 @@ def test_a_turns_first_press_on_search_skips_the_decider_and_goes_ax_only(monkey
     assert [c.get("ax_only") for c in sent if c["line"] == "press #2"] == [True]
 
 
-def test_a_turns_first_press_on_send_still_asks(monkeypatch):
+def test_a_turns_first_press_on_send_still_asks(monkeypatch, not_the_users_job):
     ran, risk = asyncio.run(run_task(monkeypatch, 'press #3\ndone "sent"\n'))
     assert risk == ["Proposed action: press #3"] and "press #3" not in ran

@@ -1,8 +1,8 @@
 # Work For Me
 
-Talk to your Mac and it does the work. Hold a key, say what you want, and Work For Me looks at your screen, circles the spot it is about to click, then clicks and types for you.
+Talk to your Mac and it does the work. Switch it on, say what you want, and Work For Me looks at your screen, circles the spot it is about to click, then clicks and types for you.
 
-It asks before it sends, deletes, pays or types a password. Press Esc twice to stop it at any time.
+What you ask for, it does without asking again. It checks with you only before it pays, deletes, uses a password or sends something you did not ask for. Press Esc twice to stop it at any time.
 
 ## Get it
 
@@ -12,7 +12,7 @@ You need an Apple silicon Mac (M1 or later) on macOS 14 or later.
 2. Unzip it, open `WorkForMe-macOS.dmg` and drag Work For Me to Applications.
 3. Open it once. macOS says it cannot check the app, because it is not signed with an Apple Developer ID yet. Go to System Settings > Privacy & Security and click **Open Anyway**. Once is enough.
 4. Setup asks for your model key, then for Screen Recording, Accessibility and Microphone. For Claude, make a key in the [Claude Console](https://console.anthropic.com/settings/keys). It is saved in your Mac's Keychain.
-5. To talk to it, download **Parakeet** on the Talk page (670 MB, free). Claude can't listen to sound, so this turns your voice into text on your Mac. Without it you can still type.
+5. Download **Parakeet** on the Talk page (670 MB, free). It turns your voice into text on your Mac, so the open microphone is never sent anywhere. Without it you can only type.
 
 From source, with the Command Line Tools (`xcode-select --install`) and Python 3.11 or later:
 
@@ -30,11 +30,26 @@ open app/build/WorkForMe.app
 
 ## Use it
 
-- **Talk:** hold ⌃Space, say the job, let go.
-- **Type:** press ⇧⌘Space and type the job.
-- **Chain jobs:** "open Teams, download the report, open Claude, attach it and ask for a summary." It works through each step and stops for your OK before the send. No answer within a minute means no.
-- **Stop:** Esc twice. While it uses your mouse, touching the mouse or keyboard pauses it.
+- **On:** click the loop in the menu bar, or press ⌃Space once. The loop fills in, and it listens until you switch it off. Just talk; there is nothing to hold.
+- **Off:** the same click or key, or say "go to sleep". The microphone closes and a running job stops. It is always off when you open the app, and it goes off when your Mac locks or sleeps.
+- **While a job runs:** say more and it goes to that job. Say "stop" to end the job and keep listening.
+- **When it asks:** just say "yes" or "no".
+- **Type instead:** press ⇧⌘Space and type the job.
+- **Chain jobs:** "open Teams, download the report, open Claude, attach it and ask for a summary." It works through each step and sends it, because you said so.
+- **Stop everything:** Esc twice, which also switches it off. While it uses your mouse, touching the mouse or keyboard pauses it.
 - **Set it up:** the Jobs window has a tab for scheduled jobs, people it should know, routines you teach it, app skills, your browser and your phone. Schedules and the phone remote are off until you turn them on.
+
+While it is on, it cannot tell your voice from someone else's. Switch it off in meetings and calls.
+
+### When it asks
+
+| Step | Asks? |
+|---|---|
+| Open, click, type, search, save, make a list | Never |
+| Send, reply, sign in, unsubscribe, close, join, run a command | Not if you asked for it. Otherwise once per job |
+| Pay, delete, use a password | Once per job |
+
+No answer within a minute means no.
 
 ## Models
 
@@ -54,7 +69,7 @@ Any other model works too: OpenAI, Google Gemini, OpenRouter, or a model on your
 
 ## What leaves your Mac
 
-Screenshots and your request go to the model you pick, and nowhere else. Password fields are never read or sent. Timing logs stay on your Mac. Details: [MANUAL.md](MANUAL.md#what-leaves-your-computer).
+Screenshots and your request go to the model you pick, and nowhere else. Your voice stays on your Mac: only the words of a job go out. (Live mode is the exception: it streams your voice to its model.) Password fields are never read or sent. Timing logs stay on your Mac. Details: [MANUAL.md](MANUAL.md#what-leaves-your-computer).
 
 ## More
 

@@ -31,6 +31,9 @@ from brain_host import as_brain_host
 from test_elements import client, payload
 from test_server import send
 
+# The strict rules: what they catch in a job that is not the user's own words.
+pytestmark = pytest.mark.usefixtures("not_the_users_job")
+
 LOW = 0.1 * 4
 STATE = dict(held=[], frontmost_app="FixtureApp", pointer=dict(x=1, y=1))
 

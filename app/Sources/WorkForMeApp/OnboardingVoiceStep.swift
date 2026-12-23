@@ -2,18 +2,17 @@ import WorkForMeClient
 import WorkForMeCore
 import SwiftUI
 
-/// Step 3, Voice: the talk shortcut, then speech to text. The on-device
+/// Step 3, Voice: the switch, then speech to text. The on-device
 /// models are the installer from Settings > Voice (`SpeechModels`): size,
 /// installed state, the recommended default, download progress and Cancel.
 /// Nothing downloads until the user picks a model, and nothing is bundled in
 /// the DMG; every file is checked against its SHA-256 by the brain before it
-/// counts. Continuing with no model is fine: speech then goes to the cloud,
-/// or the user types instead.
+/// counts. Continuing with no model is fine: the user types instead.
 extension OnboardingView {
     @ViewBuilder var voiceStep: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Text("Hold").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("Press").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
                 if state.companion.talk == .defaultTalk {
                     OBKeycap(text: "⌃ control")
                     Text("+").font(.title3).foregroundStyle(OB.ink2)
@@ -21,10 +20,10 @@ extension OnboardingView {
                 } else {
                     OBKeycap(text: state.companion.talk.display)
                 }
-                Text("to talk, in any app.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text("once, then just talk.").font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
             }
             .accessibilityElement(children: .ignore)
-            .obLabel("Hold \(state.companion.talk.words) to talk, in any app. Change it in Settings > Shortcuts.")
+            .obLabel("Press \(state.companion.talk.words) once, then just talk. Press it again to switch it off. Change it in Settings > Shortcuts.")
 
             speechModelList
 
@@ -62,10 +61,10 @@ extension OnboardingView {
             Text("Speech to text").font(.system(.headline)).foregroundStyle(OB.ink)
                 .obLabel("Speech to text").accessibilityAddTraits(.isHeader)
             if !speech.available {
-                Text("On-device speech needs Python 3.12 or 3.13 in this brain. You can still use the cloud, or set it up later in Settings > Voice.")
+                Text("On-device speech needs Python 3.12 or 3.13 in this brain. You can type your jobs, and set it up later in Settings > Voice.")
                     .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             } else if speech.needsRuntime {
-                Text("On-device speech is not part of this brain. WorkForMe.dmg includes it. You can still use the cloud.")
+                Text("On-device speech is not part of this brain. WorkForMe.dmg includes it. You can type your jobs meanwhile.")
                     .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) {
@@ -73,8 +72,6 @@ extension OnboardingView {
                     if i > 0 { Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14) }
                     speechRow(m)
                 }
-                Rectangle().fill(OB.line).frame(height: 1).padding(.leading, 14)
-                cloudRow
             }
             .background(RoundedRectangle(cornerRadius: 8).fill(OB.card))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(OB.line, lineWidth: 1))
@@ -87,7 +84,7 @@ extension OnboardingView {
             return "\(cannotListen) Download one of these to talk to it: free, and your voice stays on this Mac. Or continue, and type your jobs."
         }
         return state.speechModel.isEmpty
-            ? "Nothing downloads until you pick a model. You can continue without one and pick it later in Settings > Voice."
+            ? "Your own speech server on this Mac turns your voice into text."
             : "Your voice stays on this Mac. The text of what you say still goes to your model."
     }
 
@@ -154,34 +151,6 @@ extension OnboardingView {
 
     func download(_ m: LocalSpeechModel) {
         speech.install(m.id) { [state] in state.speechModel = m.id }
-    }
-
-    var cloudRow: some View {
-        let on = state.speechModel.isEmpty && !state.cannotHear
-        let who = CloudSpeech.company(provider: state.provider, keySaved: state.keyIsSaved)
-        return HStack(spacing: 12) {
-            Image(systemName: on ? "checkmark.circle.fill" : "cloud")
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(on ? OB.accentText : OB.ink2)
-                .frame(width: 22).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Cloud").font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
-                Text(who.map { "No download. Your voice goes to \($0) to become text." }
-                    ?? "Needs an OpenAI key, saved in Settings > Models.")
-                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
-            if on {
-                OBStatusTag(on: true, onText: "In use").obLabel("Cloud speech to text: in use")
-            } else if who == nil {
-                OBStatusTag(on: false, offText: "Needs a key").obLabel("Cloud speech to text: needs an OpenAI key")
-            } else {
-                Button("Use") { state.speechModel = "" }
-                    .buttonStyle(OBSecondaryButton())
-                    .obControl("Use cloud speech to text", hint: "Sends your voice with your request instead of keeping it on this Mac")
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 }
 

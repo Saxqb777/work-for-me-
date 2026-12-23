@@ -75,19 +75,27 @@ Status: [ ] not started, [~] in progress, [x] done and tested.
 - [x] Phone remote (off by default, home Wi-Fi only, pairing code)
 - [x] Claude (Auto): Haiku for small jobs, Sonnet for chains, one model up when
       a step fails twice. Cost on each receipt, $5 daily cap that asks first.
+- [~] One switch instead of hold-to-talk: on, it listens and does what is said;
+      off, it sleeps with the microphone closed. Always off at launch. Needs the
+      speech model on the Mac (Swift tests and screenshots run in CI)
+- [x] No constant asking: in the owner's own jobs only paying, deleting,
+      passwords, and sending or closing something they did not ask for
 
 "Tested" means the automated tests, with stand-ins for the AI. Nothing has run
 against the real Claude API yet, so caching, Auto and the costs still need one
 live check with the owner's key.
 
-Safety stays: it asks before sending, deleting, paying or typing passwords;
-Esc twice stops everything.
+Safety: it asks before paying, deleting or passwords, and before sending what
+was not asked for (`safety/trust.py`). Jobs that are not in the owner's words
+(MCP clients, tasks a model added) stay strict. Esc twice stops everything.
 
 ## Test scenarios to keep working
 
 - Long chains across apps, for example: "open Teams, download this file, open
   Claude, attach it to this chat and tell it to do X". It works through every
-  step and stops for an OK right before the send.
+  step, and sends without asking when the owner said to.
+- Everyday jobs never ask (`tests/test_own_jobs.py`): a shopping list in Notes,
+  a web search, finding a file, a WhatsApp message, closing a tab.
 
 ## Log
 
@@ -101,6 +109,10 @@ Esc twice stops everything.
   `WorkForMeCore/Spend.swift`). A question now waits 60 seconds for an OK (it
   was 3, too short for "stop before the send"). Chains get 30 turns and 10
   minutes.
+- 2026-12-23: the owner found holding a key and saying "go ahead" for every
+  step useless. Now: the switch (`server/listening.py`, `AppState.switchOn`),
+  and asking by what a step does (`safety/trust.py`). Before a click on a bare
+  point the app says what is there (`ax.query` with x and y).
 - Later: the Rust line parser lacks `action`; "Clear memory" should also clear
   people; a setting for which Shortcuts may run; a Mac notification when a
   scheduled job waits for an OK.

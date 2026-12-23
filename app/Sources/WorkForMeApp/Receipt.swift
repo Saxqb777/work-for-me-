@@ -60,6 +60,7 @@ struct ReceiptView: View {
             guard let b else { return }
             if b.style == .transcript { heard = b.text } else { said = b.text }
         }
+        .onReceive(state.$heard) { heard = $0 }
         .onReceive(buddy.$state.combineLatest(buddy.$labelText)) { s, text in
             problem = s == .error && !text.isEmpty ? text : nil
         }
@@ -130,11 +131,18 @@ struct ReceiptView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Stop this job. Esc twice works from any app.")
+                    .help(state.listening ? "Stop this job and keep listening. Saying \u{201C}stop\u{201D} does the same."
+                          : "Stop this job. Esc twice works from any app.")
                     .accessibilityLabel("Stop job")
                 }
                 Text(t.title).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(P.ink)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if state.listening, let h = heard, !t.title.localizedCaseInsensitiveContains(h) {
+                    // Said during the job: it goes to the job.
+                    Label("\u{201C}\(h)\u{201D}", systemImage: "waveform").font(T.callout).foregroundStyle(P.canopy)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Heard: \(h)")
+                }
                 if let line = Spend.line(model: t.model, usd: t.cost) {
                     Text(line).font(T.ticket).foregroundStyle(P.ink2)
                         .help("Which model is on this job, and about what it has cost so far")
@@ -156,14 +164,17 @@ struct ReceiptView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if state.listening || (heard != nil && state.label == .thinking) {
+            if state.listening || state.live {
                 heardLine
             } else {
                 newJobButton
             }
-            if state.cannotHear {
+            if state.listening {
+                Text("Say \u{201C}go to sleep\u{201D}, click the icon or press \(state.companion.talk.display) to switch it off.")
+                    .font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+            } else if state.cannotHear {
                 HStack(alignment: .top, spacing: 8) {
-                    Text(CloudSpeech.missing).font(T.caption).foregroundStyle(P.ink2)
+                    Text(SpeechInstall.needed).font(T.caption).foregroundStyle(P.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button("Set up") { openSettings(.voice) }.buttonStyle(LinkButton())
@@ -171,12 +182,12 @@ struct ReceiptView: View {
                 }
             } else {
                 HStack(spacing: 5) {
-                    Text("Hold").font(T.caption).foregroundStyle(P.ink2)
+                    Text("Click the icon or press").font(T.caption).foregroundStyle(P.ink2)
                     Keycap(text: state.companion.talk.display)
-                    Text("to talk from any app").font(T.caption).foregroundStyle(P.ink2)
+                    Text("once, then just talk").font(T.caption).foregroundStyle(P.ink2)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Hold \(state.companion.talk.words) to talk, from any app")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Click the icon or press \(state.companion.talk.words) once, then just talk")
             }
             if state.status == .connected { sending }
         }
@@ -206,16 +217,16 @@ struct ReceiptView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New job")
-        .help("Type a job, or hold \(state.companion.talk.display) and say it")
+        .help("Type a job. To say it instead, press \(state.companion.talk.display) once.")
     }
 
     private var heardLine: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: state.listening ? "waveform" : "ellipsis").font(.system(size: 11, weight: .semibold))
+            Image(systemName: "waveform").font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(P.canopy).frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 2) {
-                Text(state.listening ? "LISTENING" : "HEARD").font(T.formLabel).tracking(0.9).foregroundStyle(P.ink3)
-                Text(heard.map { "\u{201C}\($0)\u{201D}" } ?? "Say what you want done, then let go.")
+                Text(starting ? "STARTING" : "LISTENING").font(T.formLabel).tracking(0.9).foregroundStyle(P.ink3)
+                Text(heard.map { "\u{201C}\($0)\u{201D}" } ?? (starting ? "One moment." : "Say what you want done."))
                     .font(T.ticket).foregroundStyle(heard == nil ? P.ink2 : P.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -226,6 +237,9 @@ struct ReceiptView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Switched on, and the brain is not there yet.
+    private var starting: Bool { state.status != .connected }
+
     var statusText: (String, Color) {
         switch state.status {
         case .off: return ("Not connected", P.ink3)
@@ -233,7 +247,7 @@ struct ReceiptView: View {
         case .unreachable: return ("Not reachable", P.cutaway)
         case .connected:
             let s = state.menuBarActivity.displayLabel
-            return s == .idle ? ("Ready", P.landed) : (s.word, s.dot)
+            return s == .idle ? ("Asleep", P.ink3) : (s.word, s.dot)
         }
     }
 
@@ -388,6 +402,7 @@ struct ReceiptView: View {
     /// Hovering pauses the countdown; no answer in time means no.
     private func okBlock(_ c: BuddyModel.Confirm) -> some View {
         let yes = Self.okTitle(c.summary)
+        let how = state.listening ? "Just say \u{201C}yes\u{201D} or \u{201C}no\u{201D}." : "Nothing happens until you press \(yes)."
         return TimelineView(.periodic(from: .now, by: 0.25)) { _ in
             let left = Int(c.remaining(at: BuddyModel.now).rounded(.up))
             VStack(alignment: .leading, spacing: 9) {
@@ -402,7 +417,7 @@ struct ReceiptView: View {
                 }
                 Text(c.hoverStart != nil
                      ? "Paused while you read. Nothing happens until you choose."
-                     : "Nothing happens until you press \(yes). No answer in \(left) s means no.")
+                     : "\(how) No answer in \(left) s means no.")
                     .font(T.caption).foregroundStyle(Paper.onPink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -491,7 +506,7 @@ struct ReceiptView: View {
     /// (deleting, paying, typing a password), so the button says what happens.
     static func okTitle(_ summary: String) -> String {
         let s = summary.lowercased()
-        return s.hasPrefix("send") || s.contains(" send") || s.hasPrefix("post") || s.hasPrefix("reply") ? "Send it" : "Go ahead"
+        return s.hasPrefix("send") ? "Send it" : s.hasPrefix("delete") ? "Delete it" : "Go ahead"
     }
 
     static func elapsed(_ s: Double) -> String { String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
@@ -640,7 +655,7 @@ final class ReceiptController {
     private var panel: ReceiptPanel?
     private var host: NSHostingView<ReceiptView>?
     private var size = CGSize(width: ReceiptView.panelWidth, height: 200)
-    /// Opened from the menu-bar icon: stays until you close it or click elsewhere.
+    /// Opened from the icon's menu: stays until you close it or click elsewhere.
     private(set) var pinned = false
     private var hideWork: DispatchWorkItem?
     private var watchers: [AnyCancellable] = []
@@ -671,10 +686,6 @@ final class ReceiptController {
     }
 
     var isVisible: Bool { panel?.isVisible ?? false }
-
-    func toggle() {
-        if isVisible && pinned { hide() } else { show(pinned: true) }
-    }
 
     func show(pinned pin: Bool) {
         hideWork?.cancel()

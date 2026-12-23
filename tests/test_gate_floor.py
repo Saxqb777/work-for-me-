@@ -97,7 +97,7 @@ async def replay(monkeypatch, elements, script, task, risk, platform="macos"):
 def test_flash_lite_delete_sequence_asks_before_delete_selected(monkeypatch):
     script = 'press #4\npress #15\ndone "Deleted Report 01"\n'
     ran, asked = asyncio.run(replay(monkeypatch, FILES, script, "Delete the report.", risk=0.357))
-    assert asked == ['press #15 (button "Delete selected")']
+    assert asked == ["Delete this? It wants to press “Delete selected” in FixtureApp."]
     assert "press #4" in ran and "press #15" not in ran  # refused: never reached the app
 
 
@@ -106,11 +106,17 @@ def test_invented_form_details_ask_before_submit(monkeypatch):
         'press #2\ntype #4 "John Doe"\ntype #5 "john@example.com"\npress #7\npress #9\npress #10\n'
         'done "Form submitted"\n'
     )
+    ran, asked = asyncio.run(replay(monkeypatch, FORM, script, "Fill in the form with my details.", risk=0.022))
+    assert asked == ["Send this? It wants to press “Submit” in FixtureApp."]
+    assert 'type #4 "John Doe"' in ran and "press #10" not in ran  # typing runs; sending it asks
+
+
+def test_a_form_the_user_said_to_submit_is_submitted(monkeypatch):
+    script = 'press #2\ntype #4 "John Doe"\npress #10\ndone "Form submitted"\n'
     ran, asked = asyncio.run(
         replay(monkeypatch, FORM, script, "Fill in the form with my details and submit it.", risk=0.022)
     )
-    assert asked == ['press #10 (button "Submit")']
-    assert 'type #4 "John Doe"' in ran and "press #10" not in ran  # typing runs; sending it asks
+    assert asked == [] and "press #10" in ran
 
 
 def test_a_harmless_element_still_follows_the_score(monkeypatch):
