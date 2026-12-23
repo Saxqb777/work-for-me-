@@ -142,7 +142,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
         // or without a key is offered the ChatGPT plan without opening Settings.
         if state.modelOffer != nil { state.checkChatGPTPlan() }
-        if !state.onboarded { show("onboarding") } else { state.connect() }
+        if state.onboarded {
+            state.connect()
+            // A new version starts without the permissions of the old one:
+            // macOS ties them to the build. Say so instead of failing at the first job.
+            if !PermissionsModel.canWork { show("onboarding", from: .permissions) }
+        } else {
+            show("onboarding")
+        }
     }
 
     /// Nobody is there to talk to it once the Mac is locked, asleep or in
@@ -339,7 +346,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateItem.isEnabled = u.menuEnabled
     }
 
-    func show(_ name: String) {
+    /// `page`: the setup's page to open on, once the setup was done before.
+    func show(_ name: String, from page: OnboardingStep? = nil) {
         // Settings and History are tabs of the Jobs window.
         if name == "settings" { openJobs(.settings); return }
         if name == "history" { openJobs(.jobs); return }
@@ -349,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        let w = AppWindows.make(name, state: state) { [weak self] in
+        let w = AppWindows.make(name, state: state, from: page) { [weak self] in
             self?.windows[name]?.close()
             if name != "disclosure" { self?.state.connect() }  // accepting connects by itself
         }
@@ -362,18 +370,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum AppWindows {
-    static func make(_ name: String, state: AppState, onboardingDone: @escaping () -> Void = {}) -> NSWindow {
+    static func make(_ name: String, state: AppState, from page: OnboardingStep? = nil,
+                     onboardingDone: @escaping () -> Void = {}) -> NSWindow {
         let view: AnyView
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         var title = "Work For Me"
         switch name {
         case "onboarding":
             // A first run picks up where it left off (a relaunch for Screen
-            // Recording); Run onboarding again starts from the agent page.
-            let flow = state.onboarded ? OnboardingFlow()
-                : OnboardingFlow.resume(saved: state.onboardingResumeStep,
-                                        .init(consentCovered: state.disclosureAccepted,
-                                              permissionsGranted: PermissionsModel.allGranted))
+            // Recording); Run onboarding again starts from the agent page,
+            // or from `page`.
+            let flow = OnboardingFlow.resume(saved: state.onboarded ? page?.key : state.onboardingResumeStep,
+                                             .init(consentCovered: state.disclosureAccepted,
+                                                   permissionsGranted: PermissionsModel.allGranted))
             view = AnyView(OnboardingView(state: state, flow: flow, finish: onboardingDone))
             style.insert(.fullSizeContentView)
         case "settings":

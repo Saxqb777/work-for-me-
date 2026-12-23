@@ -1409,6 +1409,9 @@ final class PermissionsModel: ObservableObject {
         AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
             && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
+    /// It can see the screen and press things. The microphone is asked for
+    /// when the switch first goes on.
+    static var canWork: Bool { AXIsProcessTrusted() && CGPreflightScreenCaptureAccess() }
     static func open(_ pane: String) {
         // macOS lists an app under a privacy setting only after the app has asked for it.
         switch pane {
