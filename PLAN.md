@@ -102,10 +102,10 @@ Status: [ ] not started, [~] in progress, [x] done and tested.
       chains of these (`quick.py`, `sums.py`)
 - [x] One conversation: "plus 50" and "do it" go on from the last job, the bar
       stays while it is on, and it says what it did not take as meant for it
-- [x] A tick only when it happened: opened means in front, a sum is read back
-      from Calculator, a question back is no tick
+- [x] A tick only when it happened: opened means in front, keys count only
+      when they went to the job's app, a question back is no tick
 - [x] Types one key at a time; 20 steps for a job, more for a chain
-- [~] Every build does real jobs in the real Calculator and Chrome on GitHub's
+- [x] Every build does real jobs in the real Calculator and Chrome on GitHub's
       Mac, typed and spoken, and reads the result off the screen
       (`scripts/check_real_jobs.sh`)
 
@@ -151,6 +151,9 @@ was not asked for (`safety/trust.py`). Jobs that are not in the owner's words
   "100 plus 100" did nothing. The app worked behind the windows, so none of it
   was seen. Now it works in front, checks what is in front, and has to pass
   real jobs on a real Mac first.
+- 2026-12-24: the real jobs pass, typed and spoken, most in under a second.
+  They found two faults first: the speech model's address was gone, and a sum
+  right after "open Chrome" was typed into the page and ticked.
 - Later: the Rust line parser lacks `action`; "Clear memory" should also clear
   people; a setting for which Shortcuts may run; a Mac notification when a
   scheduled job waits for an OK.
