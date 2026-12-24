@@ -27,15 +27,16 @@ import Testing
     /// said is acted on. A click somewhere else does not.
     @Test func theXKeepsMereTalkAway() {
         var m = ReceiptManners()
-        #expect(m.opens(for: .words))
+        func may(_ why: ReceiptManners.Reason) -> Bool { m.opens(for: why) }
+        #expect(may(.words))
         m.closed(jobRunning: false)
-        #expect(m.opens(for: .words), "only clicked elsewhere")
+        #expect(may(.words), "only clicked elsewhere")
         m.closed(jobRunning: false, byX: true)
-        #expect(!m.opens(for: .words))
-        #expect(m.opens(for: .heard) && m.opens(for: .words))
+        #expect(!may(.words))
+        #expect(may(.heard) && may(.words))
         m.closed(jobRunning: true, byX: true)
-        #expect(!m.opens(for: .words), "put away for this job")
-        #expect(m.opens(for: .finished) && m.opens(for: .words))
+        #expect(!may(.words), "put away for this job")
+        #expect(may(.finished) && may(.words))
     }
 
     @Test func whatWentWrongStaysLongEnoughToRead() {
