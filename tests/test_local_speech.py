@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -75,9 +76,40 @@ def test_overlapping_speech_installs_keep_each_download_intact(files):
 def test_a_wrong_or_failed_download_never_looks_installed(files):
     with pytest.raises(local_speech.LocalSpeechError, match="not the expected"):
         local_speech.install(SPEC, http=web({**files, "a.onnx": b"x" * 5000}))
-    with pytest.raises(local_speech.LocalSpeechError, match="Download failed"):
+    with pytest.raises(local_speech.LocalSpeechError, match="no longer where"):
         local_speech.install(SPEC, http=web({"a.onnx": files["a.onnx"]}))
+    for code, says in ((429, "busy"), (503, "busy"), (403, r"refused the download \(403\)")):
+        client = httpx.Client(transport=httpx.MockTransport(lambda _, code=code: httpx.Response(code)))
+        with pytest.raises(local_speech.LocalSpeechError, match=says):
+            local_speech.install(SPEC, http=client)
     assert not local_speech.installed(SPEC) and not list(local_speech.model_dir(SPEC).glob("*.part"))
+
+
+def test_a_repository_that_was_rewritten_still_gives_the_same_files(files, monkeypatch):
+    # The first pinned revision of Parakeet vanished: nobody new could talk to
+    # the app. Same files, other revision; a small one is written out here.
+    model = replace(local_speech.MODELS[SPEC], also=("other", "old1"), texts={"vocab.txt": "b" * 10})
+    monkeypatch.setitem(local_speech.MODELS, SPEC, model)
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path.split("/")[4])
+        return {
+            "abc123": httpx.Response(404),
+            "other": httpx.Response(200, content=b"x" * 5000),  # another version
+            "old1": httpx.Response(200, content=files["a.onnx"]),
+        }[seen[-1]]
+
+    folder = local_speech.install(SPEC, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert seen == ["abc123", "other", "old1"]
+    assert all((folder / name).read_bytes() == data for name, data in files.items())
+
+
+def test_the_written_out_files_are_the_pinned_ones():
+    for model in local_speech.MODELS.values():
+        for name, text in model.texts.items():
+            _, size, sha = model.files[name]
+            assert (len(text.encode()), hashlib.sha256(text.encode()).hexdigest()) == (size, sha)
 
 
 def test_install_reuses_a_verified_copy(files, tmp_path):
@@ -200,7 +232,9 @@ def test_local_speech_needs_no_key():
 
 def test_the_catalog_is_pinned_and_each_spec_makes_a_recognizer():
     for spec, m in local_speech.MODELS.items():
-        assert len(m.revision) == 40 and all(len(sha) == 64 and size > 0 for _, size, sha in m.files.values())
+        assert all(len(r) == 40 for r in (m.revision, *m.also)) and all(
+            len(sha) == 64 and size > 0 for _, size, sha in m.files.values()
+        )
         assert make_stt(spec, Config()).name == spec
     assert len({m.folder for m in local_speech.MODELS.values()}) == len(local_speech.MODELS)
 

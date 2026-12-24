@@ -57,16 +57,22 @@ sleep 1
 mkdir -p "$HOME/Library/Application Support/Google/Chrome"
 touch "$HOME/Library/Application Support/Google/Chrome/First Run"
 
-echo "== the speech model"
-VOICE=--voice
-"$APP/Contents/Resources/brain/python/bin/python3" -I -B -u -m workforme.cli speech-model install parakeet:v3 \
-  | grep -v progress || true
-"$APP/Contents/Resources/brain/python/bin/python3" -I -B -u -m workforme.cli speech-model status | grep -q '^parakeet:v3 ready' \
-  || fail "the speech model did not download"
+echo "== the speech model, for the spoken jobs"
+brain() { "$APP/Contents/Resources/brain/python/bin/python3" -I -B -u -m workforme.cli "$@"; }
+VOICE=""
+for pause in 5 20 40 0; do
+  brain speech-model install parakeet:v3 | grep -v progress || true
+  if brain speech-model status | grep -q '^parakeet:v3 ready'; then VOICE=--voice; break; fi
+  # Its host turns away GitHub's shared addresses at times; say what it answered.
+  curl -sIL -m 20 https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/config.json \
+    | grep -i '^http\|^retry-after\|^ratelimit' || true
+  sleep "$pause"
+done
+[ -n "$VOICE" ] || echo "NOT CHECKED: the spoken jobs, the speech model did not download"
 
 echo "== real jobs"
 touch "$OUT/app.out" "$OUT/app.err"
-open -n -W --stdout "$OUT/app.out" --stderr "$OUT/app.err" "$APP" --args --real-jobs "$OUT" "$VOICE" &
+open -n -W --stdout "$OUT/app.out" --stderr "$OUT/app.err" "$APP" --args --real-jobs "$OUT" $VOICE &
 OPENED=$!
 n=0
 while kill -0 "$OPENED" 2>/dev/null && [ "$n" -lt "$LIMIT" ]; do
@@ -82,4 +88,4 @@ echo "== what the app said"
 grep -h "Work For Me: " "$OUT/app.err" | sed 's/^.*Work For Me: /   /' | sort | uniq -c | sort -rn | head -40 || true
 [ -f "$OUT/result.json" ] || { tail -40 "$OUT/app.err"; tail -40 "$OUT/brain.log" || true; fail "the app wrote no result after $n s"; }
 [ "$(plutil -extract ok raw -o - "$OUT/result.json")" = true ] || { tail -60 "$OUT/brain.log" || true; fail "a real job did not work"; }
-echo "PASS: every real job worked"
+if [ -n "$VOICE" ]; then echo "PASS: every real job worked, typed and spoken"; else echo "PASS: every typed job worked (nothing was spoken)"; fi

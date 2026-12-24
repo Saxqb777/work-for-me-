@@ -23,7 +23,7 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -46,6 +46,11 @@ NO_RUNTIME = (
 )
 
 
+BUSY = "The site with the speech models is busy. Try again in a few minutes."
+REFUSED = "The site with the speech models refused the download"
+GONE = "This speech model is no longer where Work For Me looks for it. Update Work For Me, or pick another one."
+
+
 class LocalSpeechError(RuntimeError):
     """The local model cannot run. The message is for the user."""
 
@@ -59,13 +64,17 @@ class LocalModel:
     kind: str  # onnx-asr's model type
     variant: str  # the file name suffix onnx-asr looks for
     languages: tuple[str, ...] = ()  # must be told the language, one of these; () detects it
+    # Authors rewrite their repositories, and then a revision is gone. The same
+    # files (the hashes decide) under other revisions, and small ones written out.
+    also: tuple[str, ...] = ()
+    texts: dict[str, str] = field(default_factory=dict)
 
 
 MODELS = {
     "parakeet:v3": LocalModel(
         "parakeet-tdt-0.6b-v3-int8",
         "istupakov/parakeet-tdt-0.6b-v3-onnx",
-        "36f28a2de19134f6ff12d6fe9da639041b92ae7f",
+        "676e7dfc730a954fba4463b3c03611ab513fa273",
         {
             "config.json": ("config.json", 131, "7bca5613d27a6afbd685bc7fed04a216e75370c5e62db1d14dbd97bbdc8b29cd"),
             "vocab.txt": ("vocab.txt", 93939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
@@ -82,6 +91,15 @@ MODELS = {
         },
         "nemo-conformer-tdt",
         "int8",
+        also=(
+            "96a516af41686ac16739edcdf3f3292d8cab5789",
+            "807c281c25368b8024e1df34c29a03c010a0085e",
+            "30888a17aa193ffcca9f8c9348bc03cee370bcc5",
+        ),
+        texts={
+            "config.json": '{\n    "model_type": "nemo-conformer-tdt",\n    "max_audio_samples": 6399999,\n'
+            '    "features_size": 128,\n    "subsampling_factor": 8\n}'
+        },
     ),
     # The int8 encoder invents text on CPUs without VNNI (Intel Macs), so this
     # pairs the full-precision encoder with the int8 decoder.
@@ -270,18 +288,30 @@ def install(
                         yield chunk
 
             sources = [target, *(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
+            gone = 0
             try:
                 ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
-                if not ok:
-                    with client.stream(
-                        "GET", f"https://huggingface.co/{model.repo}/resolve/{model.revision}/{remote}"
-                    ) as resp:
+                if not ok and name in model.texts:
+                    ok = save([model.texts[name].encode()])
+                revisions = (model.revision, *model.also)
+                for revision in () if ok else revisions:
+                    url = f"https://huggingface.co/{model.repo}/resolve/{revision}/{remote}"
+                    with client.stream("GET", url) as resp:
+                        if resp.status_code == 404:
+                            gone += 1
+                            continue
                         resp.raise_for_status()
-                        ok = save(resp.iter_bytes(CHUNK))
+                        if ok := save(resp.iter_bytes(CHUNK)):
+                            break
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                raise LocalSpeechError(BUSY if code == 429 or code >= 500 else f"{REFUSED} ({code}).") from exc
             except httpx.HTTPError as exc:
                 raise LocalSpeechError(
                     f"Download failed ({type(exc).__name__}). Check your connection and try again."
                 ) from exc
+            if gone == len(revisions):
+                raise LocalSpeechError(GONE)
             if not ok:
                 raise LocalSpeechError(f"The downloaded file {name} is not the expected one. Try again.")
             done += size

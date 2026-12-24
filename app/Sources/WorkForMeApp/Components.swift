@@ -107,8 +107,8 @@ extension InputMode {
     }
     var note: String {
         switch self {
-        case .drive: return "Works in front of you. Move your mouse to stop."
-        case .background: return "Works behind your windows. Your mouse stays free."
+        case .drive: return "In front. Move your mouse to stop."
+        case .background: return "Behind your windows. Mouse stays free."
         case .guide: return "Points and explains. You click."
         case .dryRun: return "Shows each step. Clicks nothing."
         }
