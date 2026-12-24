@@ -80,6 +80,22 @@ import Testing
         #expect(state.stripLine().kind == .answer)
     }
 
+    @Test func theLastAnswerDoesNotComeBackAfterTheNextJob() {
+        let state = on()
+        state.showAnswer("It is 12 degrees.")
+        state.brainListens(ListenState(on: true, heard: "open Teams"))
+        #expect(state.stripLine() == StripLine(kind: .heard, text: "open Teams"))
+        update(state, "2", "active", "open Teams")
+        update(state, "2", "done", "open Teams")
+        #expect(state.stripLine() == StripLine(kind: .done, text: "open Teams"))
+        #expect(state.answer == "It is 12 degrees.", "still on the receipt")
+        // A job nobody asked for just now (a schedule) does the same.
+        state.showAnswer("It is 13 degrees.")
+        update(state, "3", "active", "clear my inbox")
+        update(state, "3", "done", "clear my inbox")
+        #expect(state.stripLine().text == "clear my inbox")
+    }
+
     @Test func aTypedJobShowsUntilItStarts() {
         let state = on()
         state.listening = false

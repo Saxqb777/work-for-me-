@@ -162,7 +162,11 @@ make app                             # .venv brain + app/build/WorkForMe.app, ad
 make app-debug                       # same with a faster debug build
 ```
 
-Every ad-hoc build has a new signature, and macOS ties Screen Recording, Accessibility, Input Monitoring and Microphone to it, so after a rebuild those permissions quietly stop working (System Settings still shows them on, for the old build). The app opens its Permissions page at launch when one is missing. To clear the old entries first, run `tccutil reset All ai.workforme.app`. If you rebuild often, use `make app-stable`: it creates a self-signed signing identity in its own keychain on the first run (`app/scripts/local-identity.sh`) and signs every later build with it, so the permissions you grant once are kept. The identity stays on your Mac and is not a Developer ID. Switching an existing install from ad-hoc to `make app-stable` needs one last round of granting.
+**Updates keep your permissions.** macOS remembers Screen Recording, Accessibility and Microphone together with a rule for which app may use them. For an ad-hoc signature that rule is normally the exact build, so every update lost them. Work For Me is signed with a rule that names the app instead (`scripts/dmg_brain.py requirement`), and every Mac build proves on a throwaway Mac that a second version still has them (`scripts/check_permissions_kept.sh`).
+
+- The price: a program already running on your Mac that calls itself `ai.workforme.app` could use those permissions too. A Developer ID signature has no such gap. `make app-stable` closes it for your own builds: it signs with an identity made on your Mac (`app/scripts/local-identity.sh`).
+- Going from an older version, or from one kind of signature to the other, needs one last round: run `tccutil reset All ai.workforme.app`, open the app, and allow them again. It opens its Permissions page when one is missing.
+- macOS can still ask once per update for your Mac password, for the saved model key. "Always Allow" ends it for that version.
 
 When nothing answers at the brain URL (`ws://127.0.0.1:8765/v1/session` by default), the app starts the brain from this folder's `.venv` (or with `uv run`) using the model you picked, and stops it when you quit. The key you paste in onboarding or Settings is stored in your login Keychain and handed only to that brain process, as its environment: never over the network, never to files or logs. Saving a key or picking another model restarts that brain, so a pasted key works right away. If something is missing, the popover says what to run. The brain's log is `~/Library/Logs/WorkForMe/brain.log`.
 
@@ -172,27 +176,43 @@ To run the brain yourself (another port, a remote machine, your own keys from th
 workforme serve --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
-**Talk: switch it on.** Click the loop in the menu bar or press ⌃Space (Control and Space) once, from any app. The loop fills in, the menu bar says Listening, and you just talk. The same click or key switches it off, and so does saying "go to sleep". The default key is ⌃⇧Space (Control+Shift+Space) on a Mac with more than one keyboard layout, because macOS switches the input source on ⌃Space there; change it in Settings > Shortcuts. Keys that belong to the app in front (⌘ or ⇧⌘ with a letter, such as ⌘L in a browser) are refused: a job presses them itself. Or press ⇧⌘Space and type. Right-click the loop for the receipt, the Jobs window and Settings.
+**Talk: switch it on.** Click the loop in the menu bar or press ⌃Space (Control and Space) once, from any app. The loop fills in, the menu bar says Listening, and you just talk. The same click or key switches it off, and so does saying "go to sleep". The default key is ⌃⇧Space (Control+Shift+Space) on a Mac with more than one keyboard layout, because macOS switches the input source on ⌃Space there; change it in Settings > Shortcuts. Keys that belong to the app in front (⌘ or ⇧⌘ with a letter, such as ⌘L in a browser) are refused: a job presses them itself. Or press ⇧⌘Space and type. Right-click the loop for the receipt, the Jobs window, Settings and Check My Mac.
 
 | You say or do | What happens |
 |---|---|
 | "Open Teams and download the report" | A job starts. A pause in the middle is fine: half a sentence waits for the rest |
 | More words while a job runs | They go to that job |
-| "Stop", "wait", or Stop on the receipt | The job ends; it keeps listening |
+| "Stop", "wait", or Stop on the bar | The job ends; it keeps listening |
 | "Yes", "no", "no, open Claude instead" | Answers its question |
 | "Go to sleep", the icon, ⌃Space | Off: the microphone closes and a running job stops |
 | Esc twice | The same, from any app |
 
+- Your words show on the small bar while you talk. They are worked out on this Mac, may still change, and are never saved; only a finished request is acted on.
+- When you pause after a clear request, it already asks the model, and shows and does nothing until it is sure you are finished. "Open Teams and ..." opens Teams without asking the model first.
 - It always starts off. It also goes off when the Mac locks, sleeps or another user takes over. When only the screen goes dark, a running job finishes first.
 - It needs a speech model on this Mac (Settings > Voice). An open microphone is never sent to a company, and the sound is never saved. Only the words of a job go to your model.
 - Talk that does not sound like a request is checked first, by its words alone, and ignored when it was not meant for the app. It cannot tell one voice from another: switch it off in meetings.
 - While it speaks a reply it does not listen, so it does not take its own voice for a job.
 - Speech can mishear a name ("Jimin" for Gmail). The model is told the words were heard, so it goes by what you most likely meant.
 
-**The receipt.** It opens by itself when a job starts, needs your OK, answers or ends. Close it with the X or a click anywhere else.
+**The small bar.** One line under the menu-bar icon. It comes by itself and never takes the keyboard from the app you are in.
 
-- Closing it does not stop the job. It stays away until the job needs your OK or ends.
-- An answer stays until you close it. What went wrong goes away by itself after a few seconds.
+| It shows | When |
+|---|---|
+| Your words | While you talk |
+| The step it is on, and Stop | While a job runs |
+| The question in pink, with its two buttons | A step needs your OK |
+| The answer, what came of it, or what went wrong | At the end |
+
+- Click it for the whole receipt: every step, the time and the cost. A click anywhere else folds it back.
+- The X puts it away. The job goes on, and the bar comes back when the job needs your OK or ends.
+- An answer stays until you close it. Everything else goes away by itself after a few seconds.
+
+**Check my Mac.** Right-click the loop > Check My Mac, or Settings > General. It runs seven small real checks one after the other: the permissions, a picture of the screen, its brain, a spoken "Open Calculator" (made by the Mac's own voice, without a sound; your microphone stays closed), Calculator opening, Claude looking at the screen, and Claude working out 12 × 12 in Calculator. Each line shows if it worked and how long it took, and the end shows where a Claude step spends its time.
+
+- It costs a cent or two and takes about a minute. The Claude jobs send a picture of the screen, as any job does.
+- The window shows no names, keys or screen contents, so you can send a picture of it. A misheard "Open Calculator" is shown as it was understood.
+- Afterwards it closes Calculator, unless it was open before, and puts the switch back as it was.
 
 Before you have a model key, try an instant command such as "scroll down" from the onboarding dry run.
 

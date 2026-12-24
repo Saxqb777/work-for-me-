@@ -949,6 +949,7 @@ final class AppState: ObservableObject {
         guard !t.isEmpty else { return }
         finished = nil
         heard = t  // the small bar shows it until the job starts
+        answerSeen = true
         if let session, status == .connected, disclosureAccepted {
             session.sendText(t, replay: replay)  // also resumes input after a stop
         } else {
@@ -1146,6 +1147,7 @@ final class AppState: ObservableObject {
             heard = said
             words = nil
             finished = nil
+            answerSeen = true  // you went on: the last answer is read
         }
         if l.on {
             awaitingOn = false
@@ -1337,8 +1339,9 @@ final class AppState: ObservableObject {
         defer {
             // What went wrong before the new job is over; an answer stays until you close it.
             if answerIsProblem, let now = current?.id, now != before { answer = nil }
-            if current != nil {
+            if let now = current {
                 finished = nil
+                if now.id != before { answerSeen = true }
             } else if let before {
                 finished = tasks.first { $0.id == before }
                 heard = nil

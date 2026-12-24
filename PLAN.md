@@ -85,6 +85,14 @@ Status: [ ] not started, [~] in progress, [x] done and tested.
       shortcuts; the model knows the words were heard and may be misheard
 - [x] Errors in plain words. The receipt has an X, a click elsewhere closes it,
       errors leave by themselves
+- [x] A small bar of one line instead of the big popup; a click opens the whole
+      receipt (`Strip.swift`)
+- [x] Your words show on the bar while you talk
+- [x] Faster start: plans in the pause after a clear request; "Open X and ..."
+      opens X before the model is asked; one connection for all steps of a job
+- [x] Updates keep the permissions (signature that names the app, proven on
+      GitHub's Mac for every build)
+- [x] Check my Mac: seven small real checks with their times (`MacCheck.swift`)
 - [x] No constant asking: in the owner's own jobs only paying, deleting,
       passwords, and sending or closing something they did not ask for
 
