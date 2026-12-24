@@ -77,7 +77,11 @@ make_app() {
   if [ -n "$SIGN_ID" ]; then
     sign --force --options runtime "$TIMESTAMP" --entitlements "$ents" --sign "$SIGN_ID" "$app"
   else
-    codesign --force --options runtime --entitlements "$ents" --sign - "$app"
+    # Names the app instead of this one build, so macOS keeps the permissions
+    # the user gave when the app is updated (scripts/dmg_brain.py requirement).
+    id="$(plutil -extract CFBundleIdentifier raw "$plist")"
+    codesign --force --options runtime --entitlements "$ents" --sign - \
+      --requirements "=designated => identifier \"$id\"" "$app"
   fi
   codesign --verify --strict "$app"
   echo "    built $app ($(codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Signature)' | tr '\n' ' '))"
@@ -98,5 +102,5 @@ plutil -lint "$OUT/WorkForMe.app/Contents/Info.plist" "$OUT/FixtureApp.app/Conte
 echo "==> done: $OUT/WorkForMe.app $OUT/FixtureApp.app $OUT/workforme-client"
 if [ -z "$SIGN_ID" ]; then
   echo "    ad-hoc signed; set WORKFORME_SIGN_ID to sign with a Developer ID (then notarize with xcrun notarytool)"
-  echo "    rebuilding drops macOS permissions; WORKFORME_LOCAL_SIGN=1 (make app-stable) keeps them"
+  echo "    macOS keeps the permissions given to it by its name; WORKFORME_LOCAL_SIGN=1 (make app-stable) ties them to a certificate"
 fi

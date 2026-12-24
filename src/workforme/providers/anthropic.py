@@ -160,8 +160,14 @@ class AnthropicProvider:
                 self.meter(self.model, timing)
 
     async def _read(self, headers: dict, payload: dict, timing: StreamTiming) -> AsyncIterator[str]:
+        ended = False
         async for ev in sse_json(
-            f"{self.base_url}/messages", headers=headers, payload=payload, timing=timing, base_url=self.base_url
+            f"{self.base_url}/messages",
+            headers=headers,
+            payload=payload,
+            timing=timing,
+            base_url=self.base_url,
+            last="message_stop",
         ):
             kind = ev.get("type")
             if kind == "content_block_delta":
@@ -193,8 +199,9 @@ class AnthropicProvider:
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":
                 timing.mark_done()
-                return
-        raise ProviderError("Anthropic stream ended before message_stop")
+                ended = True  # and the loop ends: read to its end, the connection is used again
+        if not ended:
+            raise ProviderError("Anthropic stream ended before message_stop")
 
 
 # "Claude (Auto)": the smallest Claude that does the job.

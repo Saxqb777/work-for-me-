@@ -128,6 +128,18 @@ def kinds(evs):
     return [e["type"] for e in evs]
 
 
+def states(evs):
+    return [e["data"] for e in evs if e["type"] == "listen.state"]
+
+
+def acted_on(evs):
+    return [d["heard"] for d in states(evs) if "heard" in d]
+
+
+def shown(evs):
+    return [d["words"] for d in states(evs) if d.get("words")]
+
+
 # ------------------------------------------------------------------ on
 def test_what_is_said_becomes_a_job_with_nothing_held_down(setup):
     _, planner = setup("Read the chat.")
@@ -135,7 +147,7 @@ def test_what_is_said_becomes_a_job_with_nothing_held_down(setup):
     async def run():
         async with switched_on() as (ws, s, mic):
             await mic.say()
-            assert (await until(ws, "listen.state"))["heard"] == "Read the chat."
+            await until(ws, "listen.state", heard="Read the chat.")
             t = await until(ws, "task.updated", title="Read the chat.", state="done")
             assert t["origin"] == "user"
             assert s.listening.on
@@ -180,7 +192,8 @@ def test_silence_and_noise_start_nothing_and_say_nothing(setup):
             for _ in range(4):
                 await mic.say()
             seen = await events(ws, 0.6)
-            assert not {"error", "task.updated", "listen.state"} & set(kinds(seen))
+            assert not {"error", "task.updated"} & set(kinds(seen))
+            assert not acted_on(seen) and not shown(seen)
             assert s.listening.on
 
     asyncio.run(run())
@@ -192,7 +205,8 @@ def test_talk_that_is_not_for_it_starts_nothing(setup):
     async def run():
         async with switched_on() as (ws, s, mic):
             await mic.say()
-            assert not {"error", "task.updated", "listen.state"} & set(kinds(await events(ws, 0.6)))
+            seen = await events(ws, 0.6)
+            assert not {"error", "task.updated"} & set(kinds(seen)) and not acted_on(seen)
 
     asyncio.run(run())
 
@@ -345,8 +359,8 @@ def test_a_speech_model_that_keeps_failing_switches_it_off(setup):
         async with switched_on() as (ws, s, mic):
             for _ in range(3):
                 await mic.say()
-            state = await until(ws, "listen.state")
-            assert state["on"] is False and state["error"].startswith("I stopped listening because")
+            state = await until(ws, "listen.state", on=False)
+            assert state["error"].startswith("I stopped listening because")
             assert "crashed" not in state["error"]
 
     asyncio.run(run())

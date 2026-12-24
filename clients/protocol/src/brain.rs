@@ -590,6 +590,12 @@ pub struct ListenState {
     pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heard: Option<String>,
+    /// They started to talk, or what they said has been dealt with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaking: Option<bool>,
+    /// What they have said so far, only to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }

@@ -38,11 +38,21 @@ import re
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
+from .audio.utterance import asks_until, is_request
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
 from .open_links import instant_link, link_error
 
+# "Open Teams and ...", "open Teams, then ...": where the first step ends.
+_NEXT_STEP = re.compile(r"\s*(?:[,.;]\s*(?:and\s+then|and|then)?|\s(?:and\s+then|and|then))\s+", re.I)
+# "Open the report", "open this": not an app's name.
+_SOME_THING = re.compile(r"^(?:the|my|a|an|this|that|these|those|it|its|some|all|any|every|your|our)\b", re.I)
+# Said like an app, and a website: the planner opens it in the browser.
+_WEBSITES = frozenset(
+    "gmail youtube google linkedin instagram twitter x facebook reddit netflix amazon github wikipedia tiktok maps "
+    "hotmail pinterest".split()
+)
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
 DEFAULT_NOTCHES = 3
@@ -187,6 +197,25 @@ def _quoted(s: str) -> str | None:
     if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
         return s[1:-1]
     return None
+
+
+def first_open(text: str, platform: str | None = None) -> Intent | None:
+    """The first step of a longer request when it is plainly "open <app>":
+    "Open Teams and download the last file". It needs no model, so it runs
+    while a model has yet to read the screen. The rest must start with
+    something to do ("Open Black and White" is one name)."""
+    if not isinstance(text, str) or "\n" in text.strip():
+        return None
+    said = text.strip()
+    said = said[asks_until(said) :]
+    joint = _NEXT_STEP.search(said)
+    if joint is None or said[:5].lower() != "open " or not is_request(said[joint.end() :]):
+        return None
+    name = said[5 : joint.start()].strip().lower()
+    if _SOME_THING.match(name) or name in _WEBSITES or name.startswith("google "):
+        return None
+    intent = match(said[: joint.start()], platform=platform)
+    return intent if intent is not None and intent.kind == "open" else None
 
 
 def match(

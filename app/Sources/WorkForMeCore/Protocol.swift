@@ -249,10 +249,20 @@ public struct ListenState: Codable, Equatable, Sendable {
     public var on: Bool
     /// Words it just acted on.
     public var heard: String?
+    /// The user started to talk (true), or what they said has been dealt with
+    /// (false).
+    public var speaking: Bool?
+    /// What they have said so far: only to show, it may still change. With
+    /// `speaking` false it is half a sentence that waits for the rest.
+    public var words: String?
     public var error: String?
-    public init(on: Bool, heard: String? = nil, error: String? = nil) {
+    public init(
+        on: Bool, heard: String? = nil, speaking: Bool? = nil, words: String? = nil, error: String? = nil
+    ) {
         self.on = on
         self.heard = heard
+        self.speaking = speaking
+        self.words = words
         self.error = error
     }
 }

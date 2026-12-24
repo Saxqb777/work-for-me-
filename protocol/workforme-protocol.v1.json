@@ -573,14 +573,16 @@
     },
     "ListenState": {
       "x-events": ["listen.state"], "x-direction": "brain-to-client", "x-swift": "ListenState",
-      "description": "Whether the brain listens. on: false also comes unasked (the user said go to sleep, or listening cannot work: error says why); the client closes the microphone at once. heard: words just acted on (a job, an answer, or more for the running job).",
+      "description": "Whether the brain listens. on: false also comes unasked (the user said go to sleep, or listening cannot work: error says why); the client closes the microphone at once. heard: words just acted on (a job, an answer, or more for the running job). speaking: they started to talk (true), or what they said has been dealt with (false). words: what they have said so far, to show while they talk; it may still change and nothing is done with it. With speaking false it is half a sentence that waits for the rest.",
       "type": "object", "required": ["on"], "additionalProperties": false,
       "properties": {
         "on": {"type": "boolean"},
         "heard": {"type": "string"},
+        "speaking": {"type": "boolean"},
+        "words": {"type": "string"},
         "error": {"type": "string"}
       },
-      "examples": [{"on": true}, {"on": true, "heard": "Open Teams"}, {"on": false, "error": "Listening stopped"}]
+      "examples": [{"on": true}, {"on": true, "heard": "Open Teams"}, {"on": true, "speaking": true}, {"on": true, "words": "Open Teams and down"}, {"on": false, "error": "Listening stopped"}]
     },
     "LiveTranscript": {
       "x-events": ["live.transcript"], "x-direction": "brain-to-client", "x-swift": "LiveTranscript",

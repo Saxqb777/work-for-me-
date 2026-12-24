@@ -121,6 +121,11 @@ class EnergyVAD:
         knows it is complete: audio/endpoint.py); [] when none is open."""
         return [self._close()] if self._active else []
 
+    @property
+    def talking(self) -> bool:
+        """An utterance is open and its last sound was voice, not a pause."""
+        return self._active and self._silent_samples == 0
+
     def utterance(self) -> bytes:
         """The open utterance so far (pre-roll included), or b"" between utterances."""
         return bytes(self._buf) if self._active else b""

@@ -450,8 +450,8 @@ class WireSink(Executor):
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
-    "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
-    "in an app that is already open.",
+    "open_not_found": "no app or folder has that name on this computer. Use the exact app name, open it in the "
+    "browser if it is a website, or do the job in an app that is already open.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
@@ -520,6 +520,7 @@ class SessionBrain(Brain):
     recording: Recording | None = None
     teaching: TeachRecorder | None = None  # teach mode: the user task's steps, with variables
     _recoveries = 0
+    _first_turn = False  # this turn's line is the user's own words (Brain.first_line)
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
     def __init__(self, *args, **kwargs):
@@ -670,7 +671,7 @@ class SessionBrain(Brain):
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif (hint := recoverable(error, self._recovery_mode(error))) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
@@ -690,6 +691,13 @@ class SessionBrain(Brain):
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 for r in recorders:
                     r.acknowledge(cmd, hit)
+
+    def _recovery_mode(self, error):
+        """A name in the user's own first words (first_line) that is no app
+        was misheard or is a website. Nothing was posted: in Drive mode, too,
+        the planner sorts it out."""
+        mode = self.executor.s.mode
+        return "background" if self._first_turn and mode == "drive" and error == "open_not_found" else mode
 
     async def report(self, timing):
         c = timing.clocks()
@@ -716,6 +724,7 @@ class SessionBrain(Brain):
                 t.extra["reported"] = (t.app_response_t, t.feedback_t)
 
     async def _turn(self, turn):
+        self._first_turn = bool(self.first_line)
         result = await super()._turn(turn)
         await self.report_updates()
         return result

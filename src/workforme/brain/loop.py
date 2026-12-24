@@ -457,6 +457,9 @@ class Brain:
         self.transcript: list[str] = []
         # What the user said while the job runs (`tell`), not yet seen by the model.
         self.unheard: list[str] = []
+        # The first step when the user's own words are one (instant.first_open):
+        # it runs like a line of the model's, before the model is asked.
+        self.first_line = ""
         # The job's words may not have been meant for the app (open microphone):
         # `done "Not for me"` ends it without a look at the screen.
         self.may_ignore = False
@@ -1912,9 +1915,12 @@ class Brain:
             actions=self.cfg.actions,
         )
         messages = [Message("system", prompt), Message("user", context)]
+        given, self.first_line = self.first_line, ""
+        planner = None if given else self.provider
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
-            f"{frame.width}x{frame.height}, {len(frame.jpeg) // 1024} KB -> {self.provider.name}"
+            f"{frame.width}x{frame.height}, {len(frame.jpeg) // 1024} KB -> "
+            f"{'their own words' if given else planner.name}"
         )
         self._log(
             "turn",
@@ -1956,7 +1962,10 @@ class Brain:
         replan = self.cfg.replan_check if self.cfg.replan_check is not None else not self.cfg.dry_run
         if replan and not self.cfg.guide:
             replan_task = asyncio.create_task(self._replan_watch(request_t))
-        stream = self.provider.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
+        if given:
+            stream = _said(given)
+        else:
+            stream = planner.stream(messages, images=images, max_tokens=self.cfg.max_tokens)
         line_start: float | None = None
         stopped = False
         text_parts: list[str] = []
@@ -1965,7 +1974,7 @@ class Brain:
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
             nonlocal n_cmds, done_queued
-            pt = getattr(self.provider, "timing", None)
+            pt = getattr(planner, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
                 if done_queued:
@@ -2062,7 +2071,7 @@ class Brain:
                     await aclose()
                 except Exception:
                     pass
-        pt = getattr(self.provider, "timing", None)
+        pt = getattr(planner, "timing", None)
         ttft = None
         if pt is not None and pt.first_token_at is not None:
             ttft = (pt.first_token_at - pt.request_start) * 1000
@@ -2446,6 +2455,8 @@ class Brain:
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
+        if self.first_line:
+            self.cfg = replace(self.cfg, max_turns=self.cfg.max_turns + 1)  # not one of the model's
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         while turn < self.cfg.max_turns:
@@ -2656,6 +2667,10 @@ class Brain:
             error=result.error,
         )
         return result
+
+
+async def _said(line: str):
+    yield line + "\n"
 
 
 def timing_table(timings: list[ActionTiming]) -> str:

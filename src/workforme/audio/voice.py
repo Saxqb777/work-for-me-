@@ -78,6 +78,10 @@ class VoicePipeline:
     stt: STT
     decider: Decider | None
     partial_every_s: float = 1.0
+    # Partials only for `on_partial`, to show: never while the speaker pauses
+    # (the transcript that counts is due then, and a local model does one at a
+    # time), and at most this share of the time goes into them.
+    partial_share: float = 0.2
     act_threshold: float = 0.7
     min_words_for_intent: int = 4
     # Transcribe the final in the VAD's hangover pause (audio/early.py).
@@ -93,6 +97,10 @@ class VoicePipeline:
     on_intent: Callable[[str], Awaitable[None] | None] | None = None
     on_final: Callable[[str], Awaitable[None] | None] | None = None
     on_speech: Callable[[bool], None] | None = None  # speech began (True), or was dealt with (False)
+    on_partial: Callable[[str], Awaitable[None] | None] | None = None  # the words so far, while they are spoken
+    # With `early`: the speaker is quiet and these are their words so far. They
+    # may still go on.
+    on_pause: Callable[[str], None] | None = None
     on_error: Callable[[Exception], Awaitable[None] | None] | None = None  # a final transcription failed
 
     async def _addressed(self, text: str, partial: bool = False) -> tuple[float | None, float]:
@@ -130,15 +138,22 @@ class VoicePipeline:
         pending_fired = False
         accept_partials = False
         early: EarlyTranscriber | None = None
+        next_partial = 0.0  # to show words: when the next may start
 
         async def partial(pcm: bytes, rate: int) -> None:
-            nonlocal pending_fired
+            nonlocal pending_fired, next_partial
             t0 = time.perf_counter()
             try:
                 text = clean_transcript(await self.stt.transcribe(pcm, rate))
             except Exception:
                 return
+            finally:
+                next_partial = time.monotonic() + (time.perf_counter() - t0) * (1 / self.partial_share - 1)
             if not accept_partials:
+                return
+            if self.on_partial is not None:
+                if text:
+                    await self._emit(self.on_partial, text)
                 return
             stt_ms = (time.perf_counter() - t0) * 1000
             ev = VoiceEvent("partial", text, time.monotonic() - start, stt_ms=stt_ms)
@@ -151,6 +166,10 @@ class VoicePipeline:
                 pending_fired = True
                 self.events.append(VoiceEvent("intent", text, time.monotonic() - start, p, stt_ms, dms))
                 await self._emit(self.on_intent, text)
+
+        def quiet() -> None:
+            if self.on_pause is not None and early is not None and (text := early.ready_text()) is not None:
+                self.on_pause(text)
 
         async def finish_utterance(pcm: bytes, rate: int) -> None:
             nonlocal pending, accept_partials, early
@@ -180,6 +199,7 @@ class VoicePipeline:
                     accept_partials
                     and (pending is None or pending.done())
                     and time.monotonic() - last_partial >= self.partial_every_s
+                    and (self.on_partial is None or (vad.talking and time.monotonic() >= next_partial))
                 )
                 fed = False
                 for ev in vad.feed(pcm, emit_speech=partial_due):
@@ -193,6 +213,7 @@ class VoicePipeline:
                                 self.stt,
                                 rate,
                                 noise_db=vad.noise_db,
+                                on_ready=quiet,
                                 **({"pause_ms": CHECK_MS} if self.smart_end else {}),
                             )
                         fed = True  # this chunk is the VAD's pre-roll, not the pause

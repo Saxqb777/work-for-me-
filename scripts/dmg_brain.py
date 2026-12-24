@@ -6,6 +6,7 @@ and tested on its own:
     python3 scripts/dmg_brain.py fetch  --cache DIR            download + verify the pinned runtime
     python3 scripts/dmg_brain.py stage  --app APP --cache DIR  runtime + pinned brain into APP/Contents/Resources/brain
     python3 scripts/dmg_brain.py sign   --app APP [--identity ID]  sign the brain inside out, then the app
+    python3 scripts/dmg_brain.py requirement [--id ID]             what macOS checks before it lets the app use a permission
     python3 scripts/dmg_brain.py plan                          which release steps the environment allows
     python3 scripts/dmg_brain.py lock                          regenerate scripts/brain-lock.txt and
                                                                scripts/brain-lock-windows.txt (needs uv)
@@ -59,6 +60,7 @@ WINDOWS_LOCK = ROOT / "scripts" / "brain-lock-windows.txt"
 WINDOWS_PY_MINOR = "3.13"
 INDEX_URL = "https://pypi.org/simple"
 BRAIN_DIR = "Contents/Resources/brain"  # inside WorkForMe.app
+APP_ID = "ai.workforme.app"  # CFBundleIdentifier
 PY_REL = "python/bin/python3"  # inside BRAIN_DIR; BrainLaunch.swift uses the same path
 PY_MINOR = ".".join(RUNTIME["python"].split(".")[:2])
 
@@ -651,6 +653,16 @@ def brain_entitlements(adhoc: bool, out_dir: Path) -> Path:
     return path
 
 
+def requirement(bundle_id: str) -> str:
+    """What macOS checks before it lets an app use a permission it was given.
+    An ad-hoc signature's own is the hash of that one build, so every update
+    lost Accessibility, Screen Recording and Microphone; this one names the
+    app, so an update keeps them (proved by check_permissions_kept.sh). It is
+    weaker: another program on this Mac that calls itself WorkForMe would pass
+    too. A Developer ID signature has a better one of its own."""
+    return f'=designated => identifier "{bundle_id}"'
+
+
 def codesign_args(identity: str | None, entitlements: Path | None = None) -> list[str]:
     args = ["codesign", "--force", "--options", "runtime"]
     if identity:
@@ -675,7 +687,8 @@ def sign(app: Path, identity: str | None, work: Path) -> None:
         )
     subprocess.run(codesign_args(identity, ents) + [str(p) for p in exes], check=True, stderr=subprocess.DEVNULL)
     app_ents = ROOT / "app/Resources/WorkForMe.entitlements"
-    subprocess.run(codesign_args(identity, app_ents) + [str(app)], check=True, stderr=subprocess.DEVNULL)
+    keeps = [] if identity else ["--requirements", requirement(APP_ID)]
+    subprocess.run(codesign_args(identity, app_ents) + keeps + [str(app)], check=True, stderr=subprocess.DEVNULL)
     subprocess.run(["codesign", "--verify", "--strict", "--deep", str(app)], check=True)
     log(
         f"signed {len(libs)} libraries, {len(exes)} brain executables and the app "
@@ -747,6 +760,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("stage")
     s.add_argument("--app", type=Path, required=True)
     s.add_argument("--cache", type=Path, required=True)
+    q = sub.add_parser("requirement")
+    q.add_argument("--id", default=APP_ID)
     g = sub.add_parser("sign")
     g.add_argument("--app", type=Path, required=True)
     g.add_argument("--identity", default="")
@@ -769,6 +784,8 @@ def main(argv: list[str] | None = None) -> int:
         fetch(a.cache)
     elif a.cmd == "stage":
         stage(a.app, a.cache)
+    elif a.cmd == "requirement":
+        print(requirement(a.id))
     elif a.cmd == "sign":
         sign(a.app, a.identity or None, a.work)
     elif a.cmd == "lock":

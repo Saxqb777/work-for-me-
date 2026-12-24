@@ -18,6 +18,12 @@ What a thing said does, first match wins:
 Words that do not start like a request ("dinner at eight then") are put to the
 checker first, which reads text only; when it cannot say, they are a job.
 
+While they speak, their words go to the app as they are recognized
+(listen.state words), and no time is lost: the connection to the model opens
+with the first sound, and when they pause after a clear request it is planned
+at once (or, when unclear, put to the checker). Nothing is shown, asked or
+done from that until they are finished; if they went on, it is thrown away.
+
 Only speech to text on this computer: an open microphone is never streamed to
 a company. The audio is kept in memory until it is transcribed, never written.
 """
@@ -45,6 +51,12 @@ REST_S = 2.5
 # How long the checker gets to say whether words were meant for the app.
 CHECK_S = 3.0
 NOT_FOR_US = 0.35
+# While they speak: how often their words so far are shown at most, and the
+# share of the time that may take (a slow computer shows them less often).
+WORDS_EVERY_S = 0.6
+WORDS_SHARE = 0.25
+# Pauses in one thing said that are planned ahead: each costs a request.
+MAX_AHEAD = 2
 # Transcriptions failing in a row before the switch goes off.
 MAX_FAILURES = 3
 
@@ -72,6 +84,10 @@ class Listening:
         self._next: list[str] = []  # said while a job ran that could not take them
         self._follow: asyncio.Task | None = None
         self._failures = 0
+        self._ahead = 0  # pauses planned ahead in what is being said
+        self._asked: tuple[str, asyncio.Task] | None = None  # the checker, asked during a pause
+        self._shown = ""  # the words the app shows now
+        self._tells: set[asyncio.Task] = set()
 
     # ----------------------------------------------------------- the switch
     async def turn_on(self) -> None:
@@ -124,6 +140,15 @@ class Listening:
     async def tell(self, **more) -> None:
         await self.s.emit("listen.state", on=self.on, **more)
 
+    def _tell_soon(self, **more) -> None:
+        async def send():
+            with suppress(Exception):  # the app is gone: its socket ends the session
+                await self.tell(**more)
+
+        task = asyncio.create_task(send())
+        self._tells.add(task)
+        task.add_done_callback(self._tells.discard)
+
     def feed(self, pcm: bytes) -> None:
         self._waiting += len(pcm)
         self._chunks.put_nowait(bytes(pcm))
@@ -138,6 +163,7 @@ class Listening:
                 t.cancel()
         self._part_timer = self._follow = self._told = None
         self._next.clear()
+        self._forget_ahead()
 
     # ------------------------------------------------------------- hearing
     async def _audio(self):
@@ -152,11 +178,14 @@ class Listening:
         pipe = VoicePipeline(
             stt=stt,
             decider=None,
-            partial_every_s=float("inf"),
+            partial_every_s=WORDS_EVERY_S,
+            partial_share=WORDS_SHARE,
             early=True,
             smart_end=True,
             max_utterance_s=60.0,
             on_speech=self._speech,
+            on_partial=self._words,
+            on_pause=self._pause,
         )
 
         async def said(text: str) -> None:
@@ -181,8 +210,24 @@ class Listening:
         except Exception as exc:
             await self.turn_off(error=_ended(exc))
 
+    async def _words(self, text: str) -> None:
+        """Their words so far. Only shown: nothing is done with them."""
+        text = self._joined(clean_transcript(text))
+        if self.on and self._speaking and text != self._shown and not is_filler(text):
+            self._shown = text
+            await self.tell(words=text)
+
     def _speech(self, on: bool) -> None:
         self._speaking = on
+        if on:
+            self._ahead = 0
+            with suppress(Exception):
+                self.s.open_line()
+            self._tell_soon(speaking=True)
+        else:
+            self._forget_ahead()
+            self._shown = self._part  # half a sentence stays on show until the rest comes
+            self._tell_soon(speaking=False, **({"words": self._part} if self._part else {}))
         if on and self._part_timer is not None:
             self._part_timer.cancel()  # the other half may be coming
             self._part_timer = None
@@ -195,6 +240,44 @@ class Listening:
         text, self._part = self._part, ""
         if text:
             await self._guarded(self._act(text))
+
+    # ----------------------------------------------------- thinking ahead
+    def _pause(self, text: str) -> None:
+        """They paused, and these are their words so far. The plan for them is
+        kept while they go on: a cough is no new word."""
+        s = self.s
+        text = clean_transcript(text)
+        if not text or not self.on or self._ahead >= MAX_AHEAD:
+            return
+        if is_sleep(text) or is_stop(text) or is_wait(text) or is_filler(text) or self._question() is not None:
+            return
+        text = self._joined(text)
+        if open_ended(text):
+            return
+        plan, dropped = s.early_plan, None
+        if plan is not None and plan.text != text:
+            dropped = plan.job
+            s.drop_early_plan()  # that was only the beginning
+        if is_request(text):
+            if s.may_plan_early(after=dropped):
+                self._ahead += 1
+                s.think_ahead(text, after=dropped)
+        elif self._asked is None or self._asked[0] != text:
+            self._ahead += 1
+            self._forget_asked()
+            self._asked = text, asyncio.create_task(self._ask_checker(text))
+
+    def _joined(self, text: str) -> str:
+        return f"{self._part.rstrip(' .,;:…')} {text}" if self._part else text
+
+    def _forget_ahead(self) -> None:
+        self.s.drop_early_plan()
+        self._forget_asked()
+
+    def _forget_asked(self) -> None:
+        asked, self._asked = self._asked, None
+        if asked is not None and not asked[1].done():
+            asked[1].cancel()
 
     async def _heard(self, text: str) -> None:
         await self._guarded(self._take(text))
@@ -229,8 +312,7 @@ class Listening:
             if not yes and is_request(rest):
                 self._later(rest)
             return
-        if self._part:
-            text, self._part = f"{self._part.rstrip(' .,;:…')} {text}", ""
+        text, self._part = self._joined(text), ""
         if open_ended(text):
             self._part = text  # _speech starts the wait once this is dealt with
             return
@@ -253,6 +335,10 @@ class Listening:
             return  # switched off while it was checked
         s = self.s
         await self.tell(heard=text)
+        if s.early_plan is not None:
+            s.request_pointer = s.pointer_now()
+            if await s.finish_early_plan(s.early_plan, text):
+                return  # planned while they paused
         if not s.turn_busy():
             try:
                 s.request_pointer = s.pointer_now()
@@ -294,6 +380,14 @@ class Listening:
 
     async def _meant_for_us(self, text: str) -> float | None:
         """How likely the words were meant for the app; None: cannot say."""
+        asked, self._asked = self._asked, None
+        if asked is not None and asked[0] == text:
+            return await asked[1]  # asked while they paused
+        if asked is not None:
+            asked[1].cancel()
+        return await self._ask_checker(text)
+
+    async def _ask_checker(self, text: str) -> float | None:
         try:
             async with asyncio.timeout(CHECK_S):
                 answers = await self.s.checker().decide([dq.addressed_to_agent()], text=text)

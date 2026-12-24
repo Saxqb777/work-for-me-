@@ -36,6 +36,7 @@ from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
 from ..decide import Question, get_decider
 from ..providers import get_provider
+from ..providers._http import warm
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
@@ -354,6 +355,7 @@ class Session:
         self.warming = None  # the chosen provider getting ready (warm_provider)
         self.listening = Listening(self)  # the switch (listen.set)
         self._checker = None  # judges whether words heard were meant for the app
+        self._line = None  # the connection to Claude being opened (open_line)
         self._limit = None  # the running job's time limit (asyncio.Timeout)
         self.display = 0
         self.live = None
@@ -758,6 +760,8 @@ class Session:
 
     def feed_early(self, payload):
         if self.early is None:
+            with suppress(Exception):
+                self.open_line()
             try:
                 if not early_enabled(self.cfg):
                     return
@@ -775,6 +779,8 @@ class Session:
         (audio/endpoint.py) and the speaker is still quiet; drop that plan as
         soon as they speak again. Only from an idle session with nothing
         active, never for a stop word, an instant command or a routine."""
+        if self.listening.on:
+            return  # the switch has its own pauses (listening.py)
         early, plan = self.early, self.early_plan
         text = early.ready_text() if early is not None else None
         text = clean_transcript(text) if text else ""
@@ -783,23 +789,44 @@ class Session:
                 self.drop_early_plan()  # they went on talking: the plan is for other words
             return
         if (
-            not text
-            or not getattr(self.cfg, "plan_early", True)
-            or early.quiet_ms < SHORT_MS
-            or not complete_request(text)
-            or is_stop(text)
-            or self.live is not None
-            or self.turn_busy()
-            or (self.transcription is not None and not self.transcription.done())
-            or self.tasks.active() is not None
-            or self.guard_tripped()
+            text
+            and early.quiet_ms >= SHORT_MS
+            and complete_request(text)
+            and not is_stop(text)
+            and (self.transcription is None or self.transcription.done())
+            and self.may_plan_early()
         ):
-            return
-        plan = self.early_plan = EarlyPlan(text, status=self.status, draw_notes=list(self.draw_notes))
-        plan.starting = asyncio.get_running_loop().create_task(self._start_early_plan(plan))
+            self.think_ahead(text)
 
-    async def _start_early_plan(self, plan):
+    def may_plan_early(self, after=None):
+        """Nothing runs, and nothing said now could be for something else.
+        after: the job of a plan just dropped, which has yet to end."""
+        return (
+            getattr(self.cfg, "plan_early", True)
+            and self.early_plan is None
+            and self.live is None
+            and (not self.turn_busy() or (after is not None and self.job is after and not self.acting))
+            and self.tasks.active() is None
+            and not self.guard_tripped()
+        )
+
+    def think_ahead(self, text, after=None):
+        """Plan `text` before the speaker is known to be done (EarlyPlan)."""
+        plan = self.early_plan = EarlyPlan(text, status=self.status, draw_notes=list(self.draw_notes))
+        plan.starting = asyncio.get_running_loop().create_task(self._start_early_plan(plan, after))
+
+    def open_line(self):
+        """They started to speak: connect to Claude now, so the request that
+        follows does not wait for it. Nothing is asked or told."""
+        if split_spec(self.cfg.provider)[0] not in ("anthropic", "claude") or not self.cfg.api_key("anthropic"):
+            return
+        if self._line is None or self._line.done():
+            self._line = asyncio.get_running_loop().create_task(warm(self.cfg.base_url("anthropic")))
+
+    async def _start_early_plan(self, plan, after=None):
         EARLY_PLAN.set(plan)  # this task and the plan job it starts hold back their events
+        if after is not None:
+            await asyncio.gather(after, return_exceptions=True)
         try:
             described = await self.start(plan.text, user=True, early=plan, heard=True)
         except Exception:
@@ -829,6 +856,23 @@ class Session:
             self.status = plan.status
             self.draw_notes = (plan.draw_notes + [n for n in self.draw_notes if n not in plan.draw_notes])[-4:]
 
+    async def finish_early_plan(self, plan, text):
+        """The speaker is done and said `text` (None: not known yet). True:
+        the plan was for these words, and goes on. Else it is dropped and
+        gone when this returns, so a new job can start."""
+        if plan.starting is not None:
+            await asyncio.gather(plan.starting, return_exceptions=True)
+        if text == plan.text and plan.job is not None and not self.guard_tripped():
+            if self.early_plan is plan:
+                self.early_plan = None
+            await self.release_early_plan(plan)
+            return True
+        self.early_plan = plan
+        self.drop_early_plan()
+        if plan.job is not None:
+            await asyncio.gather(plan.job, return_exceptions=True)
+        return False
+
     async def release_early_plan(self, plan):
         """The recording ended with the plan's words: send what it held back,
         in order, then let its acting lines go on."""
@@ -853,16 +897,8 @@ class Session:
                 if text is not None and self.telemetry:
                     self.telemetry.event("stt_early", wait_ms=round(early.stats.wait_ms, 1))
             if early_plan is not None:
-                if early_plan.starting is not None:
-                    await asyncio.gather(early_plan.starting, return_exceptions=True)
-                same = text is not None and clean_transcript(text) == early_plan.text
-                if same and early_plan.job is not None and not self.guard_tripped():
-                    await self.release_early_plan(early_plan)  # already planning these words
-                    return
-                self.early_plan = early_plan
-                self.drop_early_plan()
-                if early_plan.job is not None:
-                    await asyncio.gather(early_plan.job, return_exceptions=True)
+                if await self.finish_early_plan(early_plan, clean_transcript(text) if text is not None else None):
+                    return  # already planning these words
             if text is None:
                 # Silence is never transcribed (nor sent to a cloud speech service).
                 text = await make_stt(self.cfg.stt, self.cfg).transcribe(pcm, 24000) if heard_speech(pcm, 24000) else ""
@@ -1431,6 +1467,13 @@ class Session:
                     return None  # runs at once, without a model: only after the release
                 return self.start_instant(text, intent, mode, decider, user=user, heard=heard)
         self.require_key(provider or self.cfg.provider)
+        # "Open Teams and ...": the first step needs no model (Brain.first_line).
+        first = None
+        if user and routine is None and taught is None and key is None and provider is None:
+            if (mode or self.mode) != "guide" and not self.private_capture:
+                first = instant.first_open(text, self.platform)
+        if first is not None and early is not None:
+            return None  # it opens the moment the words are over: planning before that gains nothing
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
         if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
@@ -1458,6 +1501,8 @@ class Session:
             b.private_hints.extend(extra)
             with suppress(StoreError, OSError):
                 self.routine_book().record_run(saved.name)
+        if first is not None:
+            b.first_line = f"open {quote(first.text)}"
         if not routine:
             self.add_book_hint(b, request or text)
         if user:
@@ -2202,6 +2247,8 @@ class Session:
                 cleanup.callback(self.capture.stop)
             cleanup.push_async_callback(self.live_stop, notify=False)
             cleanup.push_async_callback(self.listening.close)
+            if self._line and not self._line.done():
+                self._line.cancel()
             if self.warming and not self.warming.done():
                 self.warming.cancel()  # a half-started app-server is closed by shared_client
                 with suppress(asyncio.CancelledError):

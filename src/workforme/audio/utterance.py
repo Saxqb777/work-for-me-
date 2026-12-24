@@ -268,6 +268,11 @@ _DO = frozenset(
 _NAMED = re.compile(r"\b(?:work for me|workforme)\b")
 
 
+def asks_until(text: str) -> int:
+    """Where "can you", "now", "I want you to" ends and what is asked begins."""
+    return _ASKS.match(text.lower().replace("’", "'")).end()
+
+
 def is_request(text: str) -> bool:
     """The words clearly ask for something: they name the app, or start with
     what to do. False only means "not sure" (English is all it reads)."""

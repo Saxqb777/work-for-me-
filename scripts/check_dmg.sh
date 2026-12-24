@@ -35,6 +35,12 @@ PY="$APP/Contents/Resources/brain/python/bin/python3"
 codesign --verify --strict --deep "$APP" || fail "the app's signature does not verify"
 echo "   signature ok: $(codesign -dv "$APP" 2>&1 | grep -E '^(Authority|Signature)=' | head -1)"
 echo "   runtime flags: $(codesign -dv "$APP" 2>&1 | grep -o 'flags=[^ ]*' | head -1)"
+case "$(codesign -dv "$APP" 2>&1)" in
+  *Signature=adhoc*)
+    codesign -d -r- "$APP" 2>/dev/null | grep -q 'designated => identifier "ai.workforme.app"$' \
+      || fail "the signature names only this build: an update would lose the permissions"
+    echo "   an update keeps the permissions" ;;
+esac
 if spctl --assess --type execute "$APP" 2>/dev/null; then
   echo "   Gatekeeper: accepted"
 else
