@@ -153,6 +153,20 @@ def test_a_sum_is_done_in_calculator_and_said(no_model):
     assert no_model.calls == []
 
 
+def test_a_hand_on_the_mouse_stops_the_rest_of_a_chain(no_model):
+    async def run():
+        async with start() as (ws, s):
+            await send(ws, "input.text.append", text=", then ".join(f"{n}*{n}" for n in range(11, 20)))
+            assert [await step(ws, "Calculator"), await step(ws), await step(ws)][-1] == 'type "11*11="'
+            # Between two commands: the app has none in hand to name.
+            await send(ws, "computer.input.nack", scope="user-input", cmd_ids=[], released=[])
+            await until(ws, "task.updated", state="stopped")
+            await asyncio.sleep(0.05)
+            assert s.job.done() and s.current is None
+
+    asyncio.run(run())
+
+
 def test_a_search_opens_the_results_in_the_named_browser(no_model):
     async def run():
         async with start() as (ws, s):
