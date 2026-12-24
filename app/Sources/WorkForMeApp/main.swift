@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
-        state.openCheck = { [weak self] in self?.openCheck() }
+        state.openCheck = { [weak self] in self?.openCheckWindow() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
@@ -321,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openSettingsWindow() { openJobs(.settings) }
-    @objc func openCheckWindow() { openCheck() }
+    @objc func openCheckWindow() { MainActor.assumeIsolated { openCheck() } }
     @objc func openJobsWindow() { openJobs(.jobs) }
     @objc func newJobAction() { openCommandBox() }
     @objc func switchAction() { toggleSwitch() }
@@ -344,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// "Check my Mac": a few small real jobs and how long each takes.
-    func openCheck() {
+    @MainActor func openCheck() {
         receipt.close()
         windows["jobs"]?.orderOut(nil)
         let w = windows["check"] ?? {
