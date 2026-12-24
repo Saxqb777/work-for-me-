@@ -30,14 +30,19 @@ open app/build/WorkForMe.app
 
 ## Use it
 
-- **On:** click the loop in the menu bar, or press ⌃Space once. The loop fills in, and it listens until you switch it off. Just talk; there is nothing to hold.
+- **On:** click the loop in the menu bar, or press ⌃Space once. The loop fills in, and it listens until you switch it off. Just talk, one thing after the other; there is nothing to hold and nothing to press again.
 - **Off:** the same click or key, or say "go to sleep". The microphone closes and a running job stops. It is always off when you open the app, and it goes off when your Mac locks or sleeps.
-- **See it:** a small bar under the icon shows your words while you talk, then the step it is on. Click the bar for the whole receipt.
+- **See it:** it works in front of you, with your mouse and keyboard. While it is on, a small bar under the icon shows your words, then the step it is on. Click the bar for the whole receipt.
+- **Take over:** move your mouse and it stops. Say "continue" to go on.
+- **Simple jobs run at once,** without a model: "open Chrome", "search for flights to Rome", "100 plus 100", then "plus 50".
+- **A tick means it happened.** If something did not open, or it needs an answer from you, it says so.
+- **Not for me?** When it takes your words for talk that was not meant for it, the bar shows them. Say "do it" and it does them.
 - **While a job runs:** say more and it goes to that job. Say "stop" to end the job and keep listening.
 - **When it asks:** just say "yes" or "no".
 - **Type instead:** press ⇧⌘Space and type the job.
 - **Chain jobs:** "open Teams, download the report, open Claude, attach it and ask for a summary." It works through each step and sends it, because you said so.
-- **Stop everything:** Esc twice, which also switches it off. While it uses your mouse, touching the mouse or keyboard pauses it.
+- **Stop everything:** Esc twice, which also switches it off.
+- **Keep your mouse to yourself:** pick In background in Settings > General. Then it works behind your windows, which fewer apps allow.
 - **Is it quick on my Mac?** Right-click the loop > Check My Mac. It runs a few small real jobs and shows what works and how long each takes.
 - **Set it up:** the Jobs window has a tab for scheduled jobs, people it should know, routines you teach it, app skills, your browser and your phone. Schedules and the phone remote are off until you turn them on.
 

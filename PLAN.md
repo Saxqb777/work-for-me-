@@ -96,6 +96,19 @@ Status: [ ] not started, [~] in progress, [x] done and tested.
 - [x] No constant asking: in the owner's own jobs only paying, deleting,
       passwords, and sending or closing something they did not ask for
 
+- [x] Works in front of you with the real mouse and keyboard; a real move of
+      the mouse stops it (`ClientSession.takesOver`)
+- [x] Simple jobs without a model: apps, websites, web searches, sums, and
+      chains of these (`quick.py`, `sums.py`)
+- [x] One conversation: "plus 50" and "do it" go on from the last job, the bar
+      stays while it is on, and it says what it did not take as meant for it
+- [x] A tick only when it happened: opened means in front, a sum is read back
+      from Calculator, a question back is no tick
+- [x] Types one key at a time; 20 steps for a job, more for a chain
+- [~] Every build does real jobs in the real Calculator and Chrome on GitHub's
+      Mac, typed and spoken, and reads the result off the screen
+      (`scripts/check_real_jobs.sh`)
+
 "Tested" means the automated tests, with stand-ins for the AI. Nothing has run
 against the real Claude API yet, so caching, Auto and the costs still need one
 live check with the owner's key.
@@ -133,6 +146,11 @@ was not asked for (`safety/trust.py`). Jobs that are not in the owner's words
   never again after some sleeps. Now `PictureWatch` takes pictures by hand and
   tells a dead stream from a still screen. ⌘L as the switch clashed with the
   browser keys a job presses (`OwnPresses`).
+- 2026-12-24: on the owner's Mac "open Chrome" took 20 seconds (every app's
+  translated names were read), a search was ticked that never opened, and
+  "100 plus 100" did nothing. The app worked behind the windows, so none of it
+  was seen. Now it works in front, checks what is in front, and has to pass
+  real jobs on a real Mac first.
 - Later: the Rust line parser lacks `action`; "Clear memory" should also clear
   people; a setting for which Shortcuts may run; a Mac notification when a
   scheduled job waits for an OK.

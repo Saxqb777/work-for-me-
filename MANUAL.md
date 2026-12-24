@@ -57,14 +57,14 @@ flowchart LR
 
 ## Features
 
-- **Native macOS app.** A menu-bar app with one switch (click the icon or press ⌃Space: on, it listens and does what you say; off, it sleeps), an on-screen companion that shows where it is about to act, and four input modes: Dry-run, Background (works inside another app while your pointer stays put), Drive, and Guide (explains, points and draws, never acts). See [The macOS app](#the-macos-app).
+- **Native macOS app.** A menu-bar app with one switch (click the icon or press ⌃Space: on, it listens and does what you say; off, it sleeps), an on-screen companion that shows where it is about to act, and four input modes: Drive (works in front of you with the real mouse and keyboard, the default), Background (works inside another app while your pointer stays put), Dry-run, and Guide (explains, points and draws, never acts). See [The macOS app](#the-macos-app).
 - **Spoken replies, off by default.** Answers are written on screen. Turn on Speak replies (Settings > Voice) and every reply is spoken as it arrives, on your Mac with no key and no network. An OpenAI voice is optional. The talk shortcut (⌃Space by default) or Esc stops it at once.
 - **Any model.** One `vendor:model` string picks the planner: OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM or any OpenAI-compatible server. Or your ChatGPT plan, with no API key, through the Codex CLI you already signed in with. No vendor SDKs; every adapter is a thin HTTP client.
 - **Continuous screen.** ScreenCaptureKit capture that only sends changed frames, downscaled and timestamped. Retina and multi-display aware. Hide any app from capture with `--exclude-app <bundle id>`.
 - **Voice in.** Live microphone or a WAV file. Partial transcripts are checked while you speak, and the agent starts as soon as the request is complete.
 - **Voice that stays on your Mac.** `--stt whisper-local` (Settings > Voice > "Use my own Whisper server") turns speech into text on a local Whisper server on 127.0.0.1; other hosts, redirects and proxies are refused. See [Voice that stays on your Mac](#voice-that-stays-on-your-mac).
 - **Speak your language.** `--stt-language es` (or fr, de, pt-BR, ar, hi, zh, ja, ko, ru ...) goes to speech-to-text and tells the planner how to read you; commands stay English.
-- **Instant commands, no model.** "Scroll down", "next tab", "zoom in", "press cmd+t", "click", "type hello", "open Safari", and "again" or "a little more" after a scroll run in about a millisecond with no model call and no key, through the same safety gate and mode as everything else. Anything else goes to the model. See [Command grammar](#command-grammar).
+- **Instant commands, no model.** "Scroll down", "next tab", "zoom in", "press cmd+t", "click", "type hello", "open Safari", and "again" or "a little more" after a scroll run in about a millisecond with no model call and no key, through the same safety gate and mode as everything else. So do websites, web searches, sums in Calculator, and any chain of these ("open Chrome and search for flights to Rome"). Anything else goes to the model. See [Command grammar](#command-grammar).
 - **Commands run as they stream.** The planner writes one command per line (`click`, `type`, `press`, `drag`, `scroll`, ...) and each line runs the moment it is complete.
 - **Fast decision model.** Bounded questions (is this speech for me, is the step done, is this action risky, is the plan stale) go to a typed decision backend: OpenAI Decisions, structured output from any provider, TypeSafe, or an offline heuristic.
 - **Realtime and computer-use models.** OpenAI Realtime, Gemini Live and Gemini Computer Use are supported providers.
@@ -72,7 +72,7 @@ flowchart LR
 - **Six clocks.** Every action logs observation, transport, inference, dispatch, app response and feedback time to local JSONL. `workforme replay` prints the table; `workforme bench` measures capture and provider latency.
 - **MCP server.** `workforme mcp` lets other agents (Claude Code, Codex, Cursor) watch the screen, start tasks and send commands through the same safety gate. See [Use it from other agents](#use-it-from-other-agents-mcp).
 - **Brain server.** `workforme serve` runs the planner, decision model, safety gate and task list behind a local WebSocket. The macOS app streams frames and audio to it.
-- **Out of your way.** The app acts in Background mode by default and asks only before sending, deleting, paying or entering a password. Esc twice stops everything. The command line stays dry-run unless you pass `--live`. See [Safety](#safety).
+- **In front of you.** The app works where you can see it, stops when you move your mouse, and asks only before sending, deleting, paying or entering a password. Esc twice stops everything. The command line stays dry-run unless you pass `--live`. See [Safety](#safety).
 
 ## Command line
 
@@ -233,7 +233,6 @@ The on-device Canary model uses this setting for English (`en`), French (`fr`), 
 | Screen Recording | frames for the model |
 | Accessibility | pressing buttons, focusing fields and inserting text; posting input; noticing when you touch the mouse or keyboard |
 | Microphone | open only while the switch (or Live) is on; off, it is closed |
-| Input Monitoring | only if macOS refuses the listen-only input tap without it |
 
 While the switch is on or a job runs, Work For Me takes a new picture of the screen every second even when nothing moves, and one at once when a job needs it. After sleep, a change of screens or an error it starts the capture again by itself. If you stop the sharing from macOS's own menu, it stays stopped until you switch Work For Me off and on.
 
@@ -244,11 +243,13 @@ If screen capture cannot start, the overlay says why. Check Screen Recording for
 | Mode | What it does | Your pointer | When you touch the mouse or keyboard |
 |---|---|---|---|
 | Practice (Dry-run) | Plans the input and shows the companion at the target. Posts nothing. | untouched | the current command stops |
-| Do it (Background, the default) | Acts in the app it is working on through Accessibility (press, focus, insert text), else sends input to that app only. Another app can stay in front. | never moves | nothing: keep working in other apps |
-| Use my mouse (Drive) | Uses the real mouse and keyboard, like a person. Needs its own switch in Settings. | moves | you take over: the command stops and held keys and buttons are released |
+| Do it (Drive, the default) | Works in front of you with the real mouse and keyboard, like a person. Settings > Safety > "Let it use my mouse" turns it off. | moves | you take over: the job stops and held keys and buttons are released |
+| In background (Background) | Acts in the app it is working on through Accessibility (press, focus, insert text), else sends input to that app only. Another app can stay in front. Some apps do not take input this way. | never moves | nothing: keep working in other apps |
 | Show me (Guide) | Answers "how do I...?" out loud, then flies the companion to the right spot with a label and can circle, highlight or draw an arrow. Never clicks or types: the app refuses every acting command in this mode. | never moves | nothing: you are meant to follow along |
 
-In Drive and Dry-run, moving the mouse or typing can interrupt a request while the model is still planning. When Work For Me asks for approval, answer the question as usual: that does not interrupt it.
+In Drive and Dry-run, your mouse and keyboard stop a job once it has done its first step. Before that you may still be letting go of the mouse, so only Esc stops it; and a move or scroll counts from 1.5 seconds after the first step. A nudge does not count (Settings > Safety > When I move my mouse). When Work For Me asks for approval, answer the question as usual: that does not interrupt it.
+
+In Drive, something counts as open only once it is in front of you. If it does not get there within 6 seconds, the step has failed and the job says so.
 
 In every mode, **Esc twice** within one second stops everything. A step that needs your OK shows a question with a countdown, for example "Delete this? It wants to press “Move to Trash” in Finder." Say "yes" or "no", or click. It waits up to 60 seconds (Settings > Safety), and no answer means no.
 
@@ -423,11 +424,11 @@ A local model keeps it all on your Mac. Settings > Privacy switches between the 
 
 Work For Me acts for you and stays out of your way, and you can always stop it:
 
-- **Background by default in the app.** It acts in your apps while your pointer stays put. Dry-run (plans, posts nothing) and Drive (real mouse and keyboard, its own opt-in in Settings) are one click away. The command line stays dry-run unless you pass `--live` and confirm.
+- **In front of you by default in the app.** It uses the real mouse and keyboard where you can see it, and stops when you take them. Background (your pointer stays put) and Dry-run (plans, posts nothing) are one click away. The command line stays dry-run unless you pass `--live` and confirm.
 - **Asks only before what you cannot undo.** In a job you typed or said, paying, deleting and passwords ask once per job. Sending, signing in, unsubscribing, closing, joining a call and terminal commands ask once, and not at all when your own words asked for it ("send it", "close that tab", "tell Bob I'm late"). "Don't send it" or "check with me first" makes it ask. Everything else runs without a prompt. Words on the screen never count as yours. Settings > Safety turns the questions off, except for closing something and for Shortcuts you have not allowed.
 - **Jobs that are not in your words stay strict.** Jobs from MCP clients, and ones a model added by itself, ask before every send, delete, payment, password and close.
 - **Esc twice stops everything.** Press it twice within one second; held keys are released. `--live` refuses to start if it cannot listen for this.
-- **Your input wins.** In the CLI and in the app's Drive and Dry-run modes, moving the mouse or typing stops the agent. In Background mode you keep working in other apps while it acts, and Esc twice still stops it. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: pointer drift no longer counts as taking over, while a deliberate move, a click or a key still does.
+- **Your input wins.** In the CLI and in the app's Drive and Dry-run modes, moving the mouse or typing stops the agent. In Background mode you keep working in other apps while it acts, and Esc twice still stops it. The app starts on Relaxed (Settings > Safety > When I move my mouse): a nudge or the drift of a gamepad or head pointer does not count as taking over, while a deliberate move, a click or a key does.
 - **Passwords stay out.** Password and secure field values are never read or sent.
 - **No telemetry.** Timing logs stay on your machine under `runs/`. Frames go only to the model providers you choose; use a local model if that is not acceptable.
 - **MCP stays local.** HTTP binds to `127.0.0.1` and requires a bearer token. Anyone with the token can use the same brain and see screen images. Share it only with trusted clients.
@@ -442,7 +443,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **What leaves my Mac?** Your whole screen while Work For Me runs (or one app's windows in Private mode), the words of what you ask for (your voice itself only while Live is on), and the text of the app you are using, sent to the providers you picked. See [What leaves your computer](#what-leaves-your-computer). There is no telemetry. Pick a local model if nothing should leave the machine.
 
-**Will it take over my mouse?** Only in Drive mode, which you have to allow in Settings. Dry-run posts nothing, and Background acts in your apps while your pointer stays put. Esc twice stops everything in every mode.
+**Will it take over my mouse?** While a job runs, yes: it works in front of you. Move your mouse and it stops. To keep your mouse, pick In background in Settings > General, or turn off "Let it use my mouse" in Settings > Safety. Esc twice stops everything in every mode.
 
 **What does `network (cache write failed)` mean in `workforme models`?** The list is fresh, but Work For Me could not save it for offline use. Check that the `catalog` folder under your configured `data_dir` is writable, then retry with `--refresh`.
 

@@ -129,6 +129,8 @@ import Testing
     /// it is ready again. It went away between two jobs, which read as off.
     @Test func onItStaysAndYourWordsComeAndGo() async {
         let (state, r) = receipt()
+        state.status = .connected
+        state.keyIsSaved = { _ in true }
         state.listening = true
         await wait { r.isVisible }
         #expect(r.isVisible && !r.isOpen && [.listening, .starting].contains(state.stripLine().kind))
@@ -168,6 +170,8 @@ import Testing
 
     @Test func offItSaysSoAndGoes() async {
         let (state, r) = receipt()
+        state.status = .connected
+        state.keyIsSaved = { _ in true }
         state.listening = true
         await wait { r.isVisible }
         state.brainListens(ListenState(on: false))
