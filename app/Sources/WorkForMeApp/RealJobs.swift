@@ -132,11 +132,10 @@ enum RealJobs {
     /// A long job, and a hand that takes the mouse in the middle of it.
     private static func takenOver(_ state: AppState) async {
         let known = Set(state.tasks.map(\.id))
-        let sums = ["11 times 11", "12 times 12", "13 times 13", "14 times 14", "15 times 15", "16 times 16", "17 times 17",
-                    "18 times 18", "19 times 19", "21 times 21", "22 times 22", "23 times 23"]
-        state.ask(sums.joined(separator: ", then "))
+        state.ask((11...43).map { "\($0)*\($0)" }.joined(separator: ", then "))
         let began = await wait(10) { calculator("121") }
-        _ = await wait(2.2) { false }
+        // A hand still leaving the mouse as the job starts is no stop: ClientSession.settleSeconds.
+        _ = await wait(1.6) { false }
         let running = state.current != nil
         let moved = now
         if let from = CGEvent(source: nil)?.location {
@@ -152,7 +151,7 @@ enum RealJobs {
         let record = state.tasks.first { !known.contains($0.id) }
         let text = state.stripLine().text
         note("mouse", began && running && stopped && record?.state == "stopped" && text.contains("you moved the mouse"),
-             ["say": "twelve sums, then a hand on the mouse", "began": began, "running": running, "stopped": stopped,
+             ["say": "thirty-three sums, then a hand on the mouse", "began": began, "running": running, "stopped": stopped,
               "state": record?.state ?? "no job", "stopped_after": after, "bar": text, "shows": looks()])
         picture("mouse")
         if state.current != nil { state.stop() }

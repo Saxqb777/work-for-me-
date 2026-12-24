@@ -31,6 +31,7 @@ CHROME="/Applications/Google Chrome.app"
 mkdir -p "$OUT" "$MNT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+screencapture -x -t jpg "$OUT/before.jpg" || true
 
 echo "== install it"
 hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$MNT" "$DMG"
@@ -72,7 +73,7 @@ brain() { "$APP/Contents/Resources/brain/python/bin/python3" -I -B -u -m workfor
 VOICE=""
 for pause in 5 20 40 0; do
   brain speech-model install parakeet:v3 | grep -v progress || true
-  if brain speech-model status | grep -q '^parakeet:v3 ready'; then VOICE=--voice; break; fi
+  case "$(brain speech-model status)" in *"parakeet:v3 ready"*) VOICE=--voice; break ;; esac
   # Its host turns away GitHub's shared addresses at times; say what it answered.
   curl -sIL -m 20 https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/main/config.json \
     | grep -i '^http\|^retry-after\|^ratelimit' || true
