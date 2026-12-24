@@ -46,17 +46,33 @@ def asked(planner, n=-1):
 # ---------------------------------------------------------- the words so far
 def test_the_words_show_while_they_are_spoken(setup, monkeypatch):  # noqa: F811
     _, planner = setup()
-    hears(monkeypatch, (0, "Read"), (700, "Read the"), (1100, "Read the chat."))
+    stt = hears(monkeypatch, (0, "Read"))
     monkeypatch.setattr(listening, "WORDS_EVERY_S", 0.0)
 
     async def run():
         async with switched_on() as (ws, s, mic):
-            await mic.play(quiet(200) + loud(500, 5000))
+
+            async def talk_until(words):
+                """Goes on talking, however slow this computer is."""
+
+                async def talk():
+                    while True:
+                        await mic.play(loud(40, 5000))
+                        await asyncio.sleep(0.02)
+
+                talking = asyncio.create_task(talk())
+                try:
+                    await until(ws, "listen.state", words=words)
+                finally:
+                    talking.cancel()
+
+            await mic.play(quiet(200) + loud(200, 5000))
             assert (await until(ws, "listen.state"))["speaking"] is True
-            await until(ws, "listen.state", words="Read")
-            await mic.play(loud(400, 5000))
-            await until(ws, "listen.state", words="Read the")
+            await talk_until("Read")
+            stt.so_far = [(0, "Read the")]
+            await talk_until("Read the")
             assert s.job is None and not planner.calls  # shown, and nothing else
+            stt.so_far = [(0, "Read the chat.")]
             await mic.play(loud(300, 5000) + quiet(700))
             await until(ws, "listen.state", heard="Read the chat.")
             await until(ws, "task.updated", title="Read the chat.", state="done")

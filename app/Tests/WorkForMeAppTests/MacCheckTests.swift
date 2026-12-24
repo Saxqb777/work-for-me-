@@ -144,7 +144,7 @@ final class FakeCheckWork: MacCheckWork {
         let work = RealMacCheck(state: state)
         work.calculatorIsOpen = { true }
         let out = await work.run(.opens)
-        #expect(out.kind == .skipped && out.note?.contains("Guide") == true)
+        #expect(out.kind == .skipped && out.note?.contains(InputMode.guide.title) == true)
     }
 
     @Test func theWindowFitsAndNamesNothingPrivate() {

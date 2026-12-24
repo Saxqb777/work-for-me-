@@ -83,6 +83,7 @@ enum Shots {
             w.styleMask = [.titled, .closable]
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
+            w.backgroundColor = NSColor(P.surfaceSunken)
         case "bar":
             state.draft = "open chat, get the Q3 deck, ask Claude to sum it up"
             w = transparentWindow(CommandBarView(state: state))

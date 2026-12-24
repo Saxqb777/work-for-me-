@@ -208,7 +208,7 @@ workforme serve --provider openrouter:anthropic/claude-haiku-5.5 --decider opena
 - The X puts it away. The job goes on, and the bar comes back when the job needs your OK or ends.
 - An answer stays until you close it. Everything else goes away by itself after a few seconds.
 
-**Check my Mac.** Right-click the loop > Check My Mac, or Settings > General. It runs seven small real checks one after the other: the permissions, a picture of the screen, its brain, a spoken "Open Calculator" (made by the Mac's own voice, without a sound; your microphone stays closed), Calculator opening, Claude looking at the screen, and Claude working out 12 × 12 in Calculator. Each line shows if it worked and how long it took, and the end shows where a Claude step spends its time.
+**Check my Mac.** Right-click the loop > Check My Mac, or Settings > General. It runs seven small real checks one after the other: the permissions, a picture of the screen, its brain, a spoken "Open Calculator" (made by the Mac's own voice, without a sound; your microphone stays closed), Calculator opening, Claude looking at the screen, and Claude doing 12 × 12 in Calculator. Each line shows if it worked and how long it took, and the end shows where a Claude step spends its time.
 
 - It costs a cent or two and takes about a minute. The Claude jobs send a picture of the screen, as any job does.
 - The window shows no names, keys or screen contents, so you can send a picture of it. A misheard "Open Calculator" is shown as it was understood.

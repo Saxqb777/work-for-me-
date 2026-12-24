@@ -130,12 +130,10 @@ final class RealMacCheck: MacCheckWork {
 
     /// Why no job can act now; nil when it can.
     private var idle: String? {
-        switch state.effectiveMode {
-        case .background, .drive: return nil
-        case .guide: return "The mode is Guide, which never presses anything. Pick Background in Settings > General."
-        case .dryRun: return state.provider == "Demo" ? "Demo never acts. Pick Claude in Settings > Models."
-            : "The mode is Dry-run, which never presses anything. Pick Background in Settings > General."
-        }
+        let mode = state.effectiveMode
+        if mode == .background || mode == .drive { return nil }
+        if state.provider == "Demo" { return "Demo never acts. Pick Claude in Settings > Models." }
+        return "The mode is \u{201C}\(mode.title)\u{201D}, which never presses anything. Pick \u{201C}\(InputMode.background.title)\u{201D} in Settings > General."
     }
 
     private func hears() async -> MacCheck.Outcome {

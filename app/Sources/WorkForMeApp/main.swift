@@ -359,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             w.title = "Check my Mac"
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
+            w.backgroundColor = NSColor(P.surfaceSunken)  // the bar above the page too
             w.isReleasedWhenClosed = false
             w.center()
             c.ended = { [weak self, weak w] in

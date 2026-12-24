@@ -19,8 +19,8 @@ final class MacCheck: ObservableObject {
             case .brain: return "Its brain is running"
             case .hears: return "Understands \u{201C}Open Calculator\u{201D}"
             case .opens: return "Opens Calculator"
-            case .looks: return "Claude looks at the screen and answers"
-            case .works: return "Claude works out 12 \u{00D7} 12 in Calculator"
+            case .looks: return "Claude looks at the screen"
+            case .works: return "Claude does 12 \u{00D7} 12 in Calculator"
             }
         }
     }
@@ -201,7 +201,7 @@ struct MacCheckView: View {
     var busy: () -> String? = { nil }
     @ViewState private var why: String?
 
-    static let width: CGFloat = 440
+    static let width: CGFloat = 460
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -214,7 +214,7 @@ struct MacCheckView: View {
             VStack(spacing: 0) {
                 ForEach(check.rows) { row in
                     line(row)
-                    if row.item != check.rows.last?.item { Rectangle().fill(P.hairline).frame(height: 0.5) }
+                    if row.item != check.rows.last?.item { Rectangle().fill(P.hairline.opacity(0.7)).frame(height: 1) }
                 }
             }
             .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(P.surface))
@@ -252,7 +252,7 @@ struct MacCheckView: View {
             }
             if let p = check.perStep { Text(p).font(T.callout).foregroundStyle(P.ink2) }
             if check.finished != nil {
-                Text("Take a picture of this window with \u{21E7}\u{2318}4, then Space, and send it.").font(T.callout).foregroundStyle(P.ink2)
+                Text("To send it: press \u{21E7}\u{2318}4, then Space, then click this window. The picture is on your Desktop.").font(T.callout).foregroundStyle(P.ink2)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
