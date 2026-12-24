@@ -37,8 +37,10 @@ public struct CaptureOptions: Sendable {
     public var maxFPS: Double = 4
     public var maxEdge: Int = 1280
     public var jpegQuality: Double = 0.7
-    /// Send at least one frame this often even when nothing changed (s).
+    /// Send at least one frame this often even when nothing changed (s),
+    /// while a job may need one; `asleepHeartbeat` while nothing does.
     public var heartbeat: Double = 1.0
+    public var asleepHeartbeat: Double = 10.0
     /// Let the model see Work For Me's own windows (overlay, popover).
     public var includeOwnWindows = false
     /// `screen`: the whole display, every window. `app` (Private mode): only
@@ -62,7 +64,9 @@ public struct CaptureOptions: Sendable {
 
 /// Continuous ScreenCaptureKit capture of one display, change-gated by
 /// SCFrameStatus plus a cheap luma diff, downscaled, JPEG, session-clock
-/// timestamped, with strictly increasing sequence numbers.
+/// timestamped, with strictly increasing sequence numbers. While the screen
+/// stands still the stream says nothing, so pictures are taken by hand
+/// (`PictureWatch`).
 public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     public let options: CaptureOptions
     let clock: SessionClock
@@ -87,7 +91,164 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         self.onFrame = onFrame
         self.display = Displays.geometry(for: options.displayID)
         self.fullDisplay = display
+        self.watch = PictureWatch(every: options.heartbeat, asleepEvery: options.asleepHeartbeat)
     }
+
+    // MARK: - Pictures by hand
+
+    /// How the capture ended by itself.
+    public enum End: Equatable, Sendable {
+        /// The user pressed Stop in macOS's own screen sharing menu.
+        case user
+        /// It broke, or went silent while the screen moved. Start again.
+        case broken(String)
+    }
+
+    /// The capture ended by itself: it sends nothing more and is to be
+    /// replaced. At most once.
+    public var onEnd: ((End) -> Void)?
+
+    // Capture-queue state.
+    var watch: PictureWatch
+    var ticker: DispatchSourceTimer?
+    /// What the stream shows (own windows left out, the shared app only).
+    var filter: SCContentFilter?
+    /// When the stream last sent new pixels (session clock).
+    var streamAt: Double = -1
+    /// Takes one picture of `area` now. Replaceable in tests.
+    lazy var still: (DisplayGeometry, @escaping (CVPixelBuffer?, String?) -> Void) -> Void = { [weak self] area, done in
+        guard let self, let filter = self.filter else { return done(nil, "no filter yet") }
+        ScreenCapturer.picture(filter, self.configuration(for: area), done)
+    }
+
+    /// Whether something may need a picture (the switch is on, a job runs),
+    /// and whether it needs one now.
+    public func need(_ needed: Bool, now: Bool = false) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.watch.needed = needed
+            if now {
+                self.watch.want()
+                self.tick()
+            }
+        }
+    }
+
+    /// Look every quarter of a second whether a picture is due.
+    func startTicking() {
+        queue.async { [weak self] in
+            guard let self, !self.stopped, self.ticker == nil else { return }
+            let t = DispatchSource.makeTimerSource(queue: self.queue)
+            t.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(250), leeway: .milliseconds(50))
+            t.setEventHandler { [weak self] in self?.tick() }
+            self.ticker = t
+            t.resume()
+        }
+    }
+
+    /// On the capture queue.
+    func tick() {
+        guard !stopped, !regionPending, filter != nil || stillReplaced else { return }
+        let area = display, asked = clock.now()
+        if watch.take(now: asked, lastSent: lastSent) {
+            still(area) { [weak self] pb, why in
+                self?.queue.async { self?.took(pb, why: why, area: area, asked: asked) }
+            }
+        }
+        endIfDead()
+    }
+
+    /// Tests set `still` themselves and have no filter.
+    var stillReplaced = false
+
+    /// A picture taken by hand came back. On the capture queue.
+    func took(_ pb: CVPixelBuffer?, why: String?, area: DisplayGeometry, asked: Double) {
+        guard !stopped else { return }
+        guard let pb else {
+            watch.failed()
+            onLog?("picture failed: \(why ?? "?")")
+            return endIfDead()
+        }
+        // The area moved meanwhile, or the stream was faster: its pixels are
+        // newer than these.
+        guard streamAt < asked, let now = geometry(of: pb, displayTime: nil), now == area, let grid = Self.grid(pb) else {
+            watch.dropped()
+            return
+        }
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        let changed = gate.feed(grid, width: w, height: h)
+        // The first picture of all is new to the gate, not to the stream.
+        watch.took(changed: changed != nil && framesSeen > 0)
+        framesSeen += 1
+        emit(pb, width: w, height: h, changed: changed ?? [], area: area, captured: asked)
+        endIfDead()
+    }
+
+    private var ended = false
+
+    func endIfDead() {
+        if watch.dead { end(.broken("the stream went silent")) }
+    }
+
+    func end(_ how: End) {
+        guard !stopped, !ended else { return }
+        ended = true
+        ticker?.cancel()
+        ticker = nil
+        onLog?("capture ended: \(how)")
+        onEnd?(how)
+    }
+
+    /// One picture through ScreenCaptureKit, in the stream's own format.
+    static func picture(_ filter: SCContentFilter, _ cfg: SCStreamConfiguration, _ done: @escaping (CVPixelBuffer?, String?) -> Void) {
+        SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: cfg) { sb, error in
+            if let pb = sb?.imageBuffer { return done(pb, nil) }
+            if let error { return done(nil, describe(error)) }
+            // No pixels in the buffer: ask for an image instead.
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) { image, error in
+                done(image.flatMap { pixels(of: $0) }, error.map { describe($0) } ?? "no pixels")
+            }
+        }
+    }
+
+    /// "SCStreamErrorDomain -3801": never the system's text, which can name an app.
+    static func describe(_ error: Error) -> String {
+        let e = error as NSError
+        return "\(e.domain) \(e.code)"
+    }
+
+    static func pixels(of image: CGImage) -> CVPixelBuffer? {
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, nil, &made)
+        guard let pb = made else { return nil }
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: image.width, height: image.height,
+                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return pb
+    }
+
+    static func grid(_ pb: CVPixelBuffer) -> [UInt8]? {
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        return CVPixelBufferGetBaseAddress(pb).map {
+            FrameGate.grid(bytes: $0, width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb),
+                           bytesPerRow: CVPixelBufferGetBytesPerRow(pb))
+        }
+    }
+
+    /// The user ended the sharing from macOS's own menu (SCStreamErrorUserStopped).
+    static func userStopped(_ error: Error) -> Bool {
+        let e = error as NSError
+        return e.domain == SCStreamErrorDomain && e.code == -3817
+    }
+
+    /// The screen it captures was unplugged, or its size or place changed.
+    var displayMoved: Bool { Displays.geometry(for: fullDisplay.id) != fullDisplay }
 
     public static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
@@ -170,9 +331,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         case .refuse:
             throw Self.stoppedError  // handled above; never capture on refuse
         }
+        queue.async { self.filter = filter }
         let s = SCStream(filter: filter, configuration: configuration(for: display), delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         if stopped { throw Self.stoppedError }
+        startTicking()  // before the stream: after a sleep its start can take long, or hang
         try await s.startCapture()
         stream = s
         lastRegionCheck = clock.now()
@@ -323,7 +486,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 else { return }
                 let me = ProcessInfo.processInfo.processIdentifier
-                try? await s.updateContentFilter(Self.displayFilter(d, content: content, includeOwn: includeOwn, me: me))
+                let next = Self.displayFilter(d, content: content, includeOwn: includeOwn, me: me)
+                self.queue.async { self.filter = next }
+                try? await s.updateContentFilter(next)
             }
         }
     }
@@ -335,6 +500,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         stopLock.unlock()
         let s = stream
         stream = nil
+        queue.async {
+            self.ticker?.cancel()
+            self.ticker = nil
+            self.filter = nil
+        }
         Task { try? await s?.stopCapture() }
     }
 
@@ -388,7 +558,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
-        onError?("capture stopped: \(error.localizedDescription)")
+        queue.async { self.end(Self.userStopped(error) ? .user : .broken(Self.describe(error))) }
     }
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -409,15 +579,12 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
         framesSeen += 1
+        streamAt = clock.now()
+        watch.streamSpoke()
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
-        CVPixelBufferLockBaseAddress(pb, .readOnly)
-        let grid = CVPixelBufferGetBaseAddress(pb).map {
-            FrameGate.grid(bytes: $0, width: w, height: h, bytesPerRow: CVPixelBufferGetBytesPerRow(pb))
-        }
-        CVPixelBufferUnlockBaseAddress(pb, .readOnly)
-        guard let grid else { return }
+        guard let grid = Self.grid(pb) else { return }
         let changed = gate.feed(grid, width: w, height: h)
-        if changed != nil || clock.now() - lastSent >= options.heartbeat {
+        if changed != nil || watch.wanted || clock.now() - lastSent >= options.heartbeat {
             // An empty rect marks a heartbeat: same picture, nothing to re-check.
             emit(pb, width: w, height: h, changed: changed ?? [], area: area, captured: captured)
         }
@@ -518,6 +685,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         seq &+= 1
         let ts = clock.now()
         lastSent = ts
+        watch.sent()
         framesSent += 1
         onFrame(CapturedFrame(jpeg: jpeg, seq: seq, ts: ts, width: width, height: height, display: area, changedRect: changed,
                               cropped: area != fullDisplay, windows: windows, captured: captured))

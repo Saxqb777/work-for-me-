@@ -41,7 +41,7 @@ if [ "$WHAT" = overlay ] || [ "$WHAT" = all ]; then
 fi
 if [ "$WHAT" = windows ] || [ "$WHAT" = all ]; then
   for theme in light dark; do
-    for w in bar menu-icons receipt receipt-voice receipt-on receipt-heard receipt-job receipt-ok receipt-demo \
+    for w in bar menu-icons receipt receipt-voice receipt-on receipt-heard receipt-job receipt-ok receipt-demo receipt-problem \
              jobs jobs-scheduled jobs-people jobs-routines jobs-apps jobs-browser jobs-phone jobs-settings jobs-settings-models jobs-settings-safety jobs-settings-voice \
              onboarding onboarding-share onboarding-permissions onboarding-voice onboarding-practice disclosure; do
       shot_window "$w" "$theme"

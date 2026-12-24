@@ -173,6 +173,11 @@ public enum SystemShortcuts {
         "Your talk shortcut is now \(new.display). macOS uses \(old.display) to switch the keyboard input source on this Mac. Change it in Settings > Shortcuts."
     }
 
+    /// Shown once when a saved shortcut is one the rules no longer allow (⌘L).
+    public static func refusedNote(from old: Shortcut, to new: Shortcut) -> String {
+        "\(old.display) belongs to the app you are in, so it could switch Work For Me off in the middle of a job. The switch is now \(new.display). Change it in Settings > Shortcuts."
+    }
+
     /// Shown in Settings > Shortcuts and the popover when the chosen shortcut is one macOS holds.
     public static func note(_ s: Shortcut) -> String {
         "\(s.display) also switches the keyboard input source on this Mac. Pick another shortcut, for example \(fallbackTalk.display)."
@@ -203,6 +208,33 @@ public final class KeyPresence {
     }
 
     public func clear() { seen.removeAll() }
+}
+
+/// The key presses Work For Me posts itself. macOS hands them to a global
+/// shortcut like any other press, so the app asks here before it acts on one:
+/// only the user's own press may switch it on or off.
+public final class OwnPresses: @unchecked Sendable {
+    public static let shared = OwnPresses()
+    /// How long after a press the same keys count as Work For Me's own (s).
+    public static let window = 1.0
+
+    private let lock = NSLock()
+    private var last: [Shortcut: Double] = [:]
+
+    public init() {}
+
+    /// `flags`: CGEventFlags raw bits.
+    public func note(keyCode: UInt16, flags: UInt64, at now: Double = ProcessInfo.processInfo.systemUptime) {
+        let s = Shortcut(keyCode: keyCode, modifiers: Shortcut.modifiers(fromFlags: flags))
+        lock.withLock {
+            last = last.filter { now - $0.value < Self.window }
+            last[s] = now
+        }
+    }
+
+    public func mine(_ s: Shortcut, at now: Double = ProcessInfo.processInfo.systemUptime) -> Bool {
+        lock.withLock { last[s].map { now - $0 < Self.window && now >= $0 } ?? false }
+    }
 }
 
 /// Which talk and stop shortcuts are safe to use. A `blocking` conflict is
@@ -281,6 +313,11 @@ public enum ShortcutRules {
         }
         if let k = table[s] {
             return Conflict(message: "\(s.display) is used by macOS for \(k.name).", blocking: k.blocking)
+        }
+        // ⌘ and ⇧⌘ belong to the app in front, and Work For Me presses such
+        // keys itself to do a job: ⌘L in a browser would switch it off.
+        if s.modifiers.contains(.cmd), strong == [.cmd], !s.isFunctionKey, s != Shortcut.defaultOpen {
+            return Conflict(message: "\(s.display) belongs to the app you are in. Add ⌃ or ⌥.", blocking: true)
         }
         return nil
     }

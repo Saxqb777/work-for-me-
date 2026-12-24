@@ -33,18 +33,35 @@ public struct CompanionSettings: Codable, Equatable, Sendable {
     /// ⌃Space here (`SystemShortcuts.holds`), a talk shortcut of ⌃Space, the
     /// default or one saved before the clash was known, becomes ⌃⇧Space, once.
     /// `moved` is true when a saved ⌃Space was changed: the app says so.
+    /// `refused` is a saved talk shortcut that is no longer allowed (⌘L): it
+    /// became the default that works on this Mac, and the app says so.
     public static func load(from d: UserDefaults, symbolicHotKeys: [String: Any]?,
-                            keyboardSources: Int) -> (settings: CompanionSettings, moved: Bool) {
+                            keyboardSources: Int) -> (settings: CompanionSettings, moved: Bool, refused: Shortcut?) {
         var s = load(from: d)
+        if let old = refusedTalk(in: d) {
+            s.talk = SystemShortcuts.defaultTalk(symbolicHotKeys: symbolicHotKeys, keyboardSources: keyboardSources)
+            if s.stop == s.talk { s.stop = nil }
+            if s.open == s.talk { s.open = nil }
+            s.save(to: d)
+            return (s, false, old)
+        }
         guard !d.bool(forKey: talkMovedKey), s.talk == Shortcut.defaultTalk,
               SystemShortcuts.holds(s.talk, symbolicHotKeys: symbolicHotKeys, keyboardSources: keyboardSources)
-        else { return (s, false) }
+        else { return (s, false, nil) }
         let stored = d.data(forKey: defaultsKey) != nil
         s.talk = SystemShortcuts.fallbackTalk
         if s.stop == s.talk { s.stop = nil }
         if stored { s.save(to: d) }
         d.set(true, forKey: talkMovedKey)
-        return (s, stored)
+        return (s, stored, nil)
+    }
+
+    /// The saved talk shortcut when the rules refuse it, else nil.
+    static func refusedTalk(in d: UserDefaults) -> Shortcut? {
+        struct Saved: Decodable { var talk: Shortcut? }
+        guard let data = d.data(forKey: defaultsKey), let saved = try? JSONDecoder().decode(Saved.self, from: data),
+              let talk = saved.talk, !ShortcutRules.allowed(talk) else { return nil }
+        return talk
     }
 
     public func save(to d: UserDefaults) {

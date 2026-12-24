@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let u = UpdateController(state: state)
         u.changed = { [weak self] in self?.refreshUpdateItem() }
         state.openUpdate = { [weak self, weak u] in
-            self?.receipt.hide()
+            self?.receipt.close()
             u?.menuAction()
         }
         updates = u
@@ -96,12 +96,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         receipt.newJob = { [weak self] in
             guard let self else { return }
-            if self.state.current == nil { self.receipt.hide() }
+            if self.state.current == nil { self.receipt.close() }
             self.openCommandBox()
         }
         bar.submitted = { [weak self] in
             // The job prints on the receipt; while the brain starts, it says so there.
-            self?.receipt.show(pinned: false)
+            self?.receipt.show(for: .asked)
             self?.receipt.hideSoon(after: 12)
         }
 
@@ -121,12 +121,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         // On, off, and what it hears show on the receipt for a moment; it
         // never takes the keyboard from the app you are in.
-        listeningObserver = state.$listening.removeDuplicates().dropFirst().map { $0 ? 6.0 : 2.5 }
-            .merge(with: state.$heard.compactMap { $0 }.map { _ in 6.0 })
-            .sink { [weak self] seconds in
+        listeningObserver = state.$listening.removeDuplicates().dropFirst().map { ($0 ? 6.0 : 2.5, ReceiptManners.Reason.asked) }
+            .merge(with: state.$heard.compactMap { $0 }.map { _ in (6.0, ReceiptManners.Reason.heard) })
+            .sink { [weak self] seconds, why in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.receipt.show(pinned: self.receipt.pinned)
+                    self.receipt.show(for: why)
                     self.receipt.hideSoon(after: seconds)
                 }
             }
@@ -204,12 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var taken: [String] = []
         let talk = state.companion.talk
         refreshIndicator()  // the tooltip names the chosen talk shortcut
-        let h = Hotkey(id: 1, keyCode: UInt32(talk.keyCode), modifiers: talk.carbonModifiers,
-                       down: { [weak self] in self?.toggleSwitch() }, up: {})
+        let h = Hotkey(id: 1, talk, down: { [weak self] in self?.toggleSwitch() })
         if h.registered { hotkey = h } else { taken.append(talk.display) }
         if let stop = state.companion.stop {
-            let s = Hotkey(id: 2, keyCode: UInt32(stop.keyCode), modifiers: stop.carbonModifiers,
-                           down: { [weak self] in self?.state.stopEverything() }, up: {})
+            let s = Hotkey(id: 2, stop, down: { [weak self] in self?.state.stopEverything() })
             if s.registered { stopHotkey = s } else { taken.append(stop.display) }
         }
         // The open shortcut: refused when it is the talk or stop shortcut, or
@@ -218,8 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var openProblem = CommandBox.openShortcutProblem(open: c.open, talk: c.talk, stop: c.stop,
                                                          systemHeld: c.open.map(systemHolds) ?? false)
         if let open = c.open, openProblem == nil {
-            let o = Hotkey(id: 3, keyCode: UInt32(open.keyCode), modifiers: open.carbonModifiers,
-                           down: { [weak self] in self?.openCommandBox() }, up: {})
+            let o = Hotkey(id: 3, open, down: { [weak self] in self?.openCommandBox() })
             if o.registered {
                 openHotkey = o
             } else {
@@ -272,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func statusClicked() {
         guard let b = statusItem?.button else { return }
         if let e = NSApp.currentEvent, e.type == .rightMouseUp || e.modifierFlags.contains(.control) {
-            receipt.hide()
+            receipt.close()
             statusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
             return
         }
@@ -322,11 +319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func newJobAction() { openCommandBox() }
     @objc func switchAction() { toggleSwitch() }
     /// What it is doing, and the last jobs. Stays until you click elsewhere.
-    @objc func showReceiptAction() { receipt.show(pinned: true) }
+    @objc func showReceiptAction() { receipt.pin() }
 
     /// The one Jobs window, on `tab`.
     func openJobs(_ tab: JobsTab) {
-        receipt.hide()
+        receipt.close()
         bar.close()
         jobsTab.tab = tab
         let w = windows["jobs"] ?? {
@@ -351,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Settings and History are tabs of the Jobs window.
         if name == "settings" { openJobs(.settings); return }
         if name == "history" { openJobs(.jobs); return }
-        receipt.hide()
+        receipt.close()
         if let w = windows[name] {
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -454,13 +451,15 @@ final class Hotkey {
     var ref: EventHotKeyRef?
     var handler: EventHandlerRef?
     let id: UInt32
+    let shortcut: Shortcut
     let down: () -> Void
     let up: () -> Void
     /// False when another app already registered the same shortcut.
     private(set) var registered = false
 
-    init(id: UInt32, keyCode: UInt32, modifiers: UInt32, down: @escaping () -> Void, up: @escaping () -> Void) {
+    init(id: UInt32, _ shortcut: Shortcut, down: @escaping () -> Void, up: @escaping () -> Void = {}) {
         self.id = id
+        self.shortcut = shortcut
         self.down = down
         self.up = up
         var types = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
@@ -474,10 +473,15 @@ final class Hotkey {
                               MemoryLayout<EventHotKeyID>.size, nil, &hid)
             // Each shortcut has its own handler: pass the others' events on.
             guard hid.id == hk.id else { return OSStatus(eventNotHandledErr) }
-            if GetEventKind(event) == UInt32(kEventHotKeyPressed) { hk.down() } else { hk.up() }
+            if GetEventKind(event) == UInt32(kEventHotKeyPressed) {
+                // Pressed by Work For Me itself to do a job: not the user.
+                if !OwnPresses.shared.mine(hk.shortcut) { hk.down() }
+            } else {
+                hk.up()
+            }
             return noErr
         }, 2, &types, me, &handler)
-        let status = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x4646_4C4C), id: id),
+        let status = RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers, EventHotKeyID(signature: OSType(0x4646_4C4C), id: id),
                                          GetApplicationEventTarget(), 0, &ref)
         registered = status == noErr
     }

@@ -34,6 +34,15 @@ import Testing
         #expect(CompanionNotice.error(code: "task", message: slow).short == "The model took too long")
     }
 
+    @Test func theBrainsOwnWordsAreUsedWhenTheirFirstSentenceFits() {
+        let key = "Claude refused the key. Check it in Settings > Models."
+        let n = CompanionNotice.error(code: "task", message: key)
+        #expect(n.short == "Claude refused the key" && n.full == key)
+        let blind = "I can't see your screen right now, so I did nothing. Try again."
+        #expect(CompanionNotice.error(code: "task", message: blind).short == "That did not work")  // too long for the label
+        #expect(CompanionNotice.error(code: "capture_stopped", message: blind).short == "Screen sharing was stopped")
+    }
+
     @Test func aShortErrorIsShownAsItIs() {
         let n = CompanionNotice.error(code: "audio_empty", message: "No audio: hold the talk keys")
         #expect(n.short == "No audio: hold the talk keys" && n.full == n.short)

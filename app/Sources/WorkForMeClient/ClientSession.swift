@@ -321,6 +321,10 @@ public final class ClientSession {
         halt(nack: nil)
         appObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         appObservers.removeAll()
+        wakeObservers.forEach { $0.center.removeObserver($0.token) }
+        wakeObservers.removeAll()
+        nextStart?.cancel()
+        closed = true
         capturing = true  // no more retries
         capturer?.stop()
         // Electron apps and browsers asked for their accessibility tree go
@@ -384,7 +388,10 @@ public final class ClientSession {
         } else if config.blankFrames {
             startBlankFrames()
         }
-        stateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.publishState() }
+        stateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.publishState()
+            self?.checkPictures()
+        }
         return true
     }
 
@@ -394,8 +401,15 @@ public final class ClientSession {
     /// the numbering: the brain refuses a frame whose seq is not above the
     /// last one it has.
     func newCapturer() -> ScreenCapturer {
+        captureRun += 1
+        let run = captureRun
         let c = ScreenCapturer(options: configCapture(), clock: clock) { [weak self] f in
-            DispatchQueue.main.async { self?.sendFrame(f) }
+            DispatchQueue.main.async {
+                // A picture still on its way from the capture before this one
+                // would take the number of a new one.
+                guard let self, self.captureRun == run else { return }
+                self.sendFrame(f)
+            }
         }
         c.seq = max(c.seq, lastFrameSeq)
         return c
@@ -417,16 +431,124 @@ public final class ClientSession {
                 }
             }
         }
+        c.onEnd = { [weak self, weak c] how in
+            DispatchQueue.main.async { if let c { self?.captureEnded(c, how) } }
+        }
         capturer = c
         capturing = true
+        endedByUser = false
+        captureStarted = clock.now()
+        nextStart?.cancel()
+        saidNeeded = needsPictures
+        c.need(needsPictures, now: needsPictures)
+        let start = startSource
         Task {
-            do { try await c.start() } catch {
+            do { try await start(c) } catch {
                 await MainActor.run {
-                    self.captureStartFailed(c, error: error, permitted: ScreenCapturer.hasPermission)
+                    self.captureStartFailed(c, error: error, permitted: self.mayCapture())
                 }
             }
         }
         watchTargetApp()
+        watchWake()
+    }
+
+    /// Starts a capture, and says whether macOS allows one (asking without
+    /// permission shows its dialog). Replaceable in tests.
+    var startSource: (ScreenCapturer) async throws -> Void = { try await $0.start() }
+    var mayCapture: () -> Bool = { ScreenCapturer.hasPermission }
+
+    // MARK: Pictures whenever one is needed
+
+    private var captureRun = 0
+    var captureStarted: Double = 0
+    var retry = CaptureRetry()
+    var nextStart: DispatchWorkItem?
+    /// The user stopped the sharing in macOS's own menu: it starts again only
+    /// when they switch Work For Me on.
+    var endedByUser = false
+    private var closed = false
+    /// When the last picture went to the brain.
+    var lastFrameAt: Double = 0
+    private var runningTask: String?
+    private var saidNeeded: Bool?
+
+    /// Something may need a new picture: the switch is on, Live, or a job.
+    var needsPictures: Bool { listening || live != nil || busy || planning || runningTask != nil }
+
+    /// Tell the capture whether pictures are needed; `now`: one at once.
+    func pictures(now: Bool = false) {
+        let needed = needsPictures
+        guard now || needed != saidNeeded else { return }
+        saidNeeded = needed
+        capturer?.need(needed, now: now)
+    }
+
+    /// Twice a second. Whatever the reason, a job that waits this long for a
+    /// picture gets a new capture.
+    static let blindSeconds = 8.0
+
+    func checkPictures() {
+        pictures()
+        guard needsPictures, capturing, config.captureMode == .screen, framesHeld == nil, let c = capturer,
+              clock.now() - max(lastFrameAt, captureStarted) > Self.blindSeconds else { return }
+        captureEnded(c, .broken("no picture for \(Int(Self.blindSeconds)) s"))
+    }
+
+    /// The capture ended by itself. Start another one, unless the user ended it.
+    func captureEnded(_ source: ScreenCapturer, _ how: ScreenCapturer.End) {
+        guard capturer === source, !closed, capturing else { return }
+        source.stop()
+        capturing = false
+        switch how {
+        case .user:
+            endedByUser = true
+            events.log("capture stopped by the user in macOS")
+            overlay?.model.showError("Screen sharing was stopped")
+            events.error(ErrorEvent(code: "capture_stopped", message: Self.sharingStopped))
+        case .broken(let why):
+            events.log("capture broke (\(why)); starting it again")
+            startAgain(after: retry.next(ran: clock.now() - captureStarted))
+        }
+    }
+
+    public static let sharingStopped = "Screen sharing was stopped from the menu bar, so I can't see your screen. Switch me off and on to start it again."
+
+    func startAgain(after seconds: Double) {
+        nextStart?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed, !self.endedByUser, self.brainVerified else { return }
+            self.capturer?.stop()
+            self.startCapture()
+        }
+        nextStart = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    private var wakeObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+    /// A stream from before a sleep may never speak again, and one of a
+    /// screen that was unplugged or resized shows the wrong place.
+    func watchWake() {
+        guard wakeObservers.isEmpty else { return }
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            wakeObservers.append((ws, ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.woke() }))
+        }
+        let nc = NotificationCenter.default
+        wakeObservers.append((nc, nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                                                 queue: .main) { [weak self] _ in
+            if self?.capturer?.displayMoved == true { self?.woke() }
+        }))
+    }
+
+    /// Several of these come together: the last one counts.
+    func woke() {
+        guard capturer != nil, !closed, !endedByUser, brainVerified, mayCapture() else { return }
+        events.log("capture: starting again after a wake or a screen change")
+        retry.reset()
+        startAgain(after: 0.7)
     }
 
     private var lastCaptureFailure: String?
@@ -446,6 +568,12 @@ public final class ClientSession {
             message = "Screen capture failed. Try reconnecting."
         }
         events.log("capture failed: \(cause.domain) (\(cause.code))")
+        if permitted, config.captureMode == .screen {
+            // Right after a wake there may be no screen to capture yet.
+            startAgain(after: retry.next())
+            // While it sleeps (the screen may be dark or locked) nobody needs to know.
+            guard retry.tell, needsPictures || lastFrameAt == 0 else { return }
+        }
         // Launching any app can trigger a retry in Private mode.
         guard lastCaptureFailure != message else { return }
         lastCaptureFailure = message
@@ -504,6 +632,7 @@ public final class ClientSession {
     public func sendText(_ text: String, replay: Bool = false) {
         resumeInput()
         send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil))
+        pictures(now: true)
     }
 
     public func sendAudio(_ chunk: Data, seq: UInt32) {
@@ -536,6 +665,12 @@ public final class ClientSession {
         }
         listening = on
         send(EventType.listenSet, ListenSet(on: on))
+        if on, !capturing, brainVerified, config.captureEnabled, mayCapture() {
+            retry.reset()
+            endedByUser = false
+            startAgain(after: 0)
+        }
+        pictures(now: on)
     }
 
     /// Stop the running job and nothing else: the switch stays on.
@@ -544,6 +679,7 @@ public final class ClientSession {
         halt(nack: nil)
         takeoverPending = true  // until the brain says it stopped
         send(EventType.inputNack, InputNack(scope: .userInput, cmdIDs: [], released: []))
+        pictures(now: true)  // the next job needs one from after the stop
     }
 
     public func taskAction(_ type: String, id: String) { send(type, ["task_id": id]) }
@@ -681,6 +817,7 @@ public final class ClientSession {
     func sendFrame(_ f: CapturedFrame) {
         guard connection.isOpen, mayTalk else { return }
         lastCaptureFailure = nil
+        lastFrameAt = clock.now()
         lastFrameSeq = max(lastFrameSeq, f.seq)
         // A frame goes out: whatever held frames before (even a capture that
         // was restarted while holding) is over.
@@ -899,6 +1036,9 @@ public final class ClientSession {
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
                 if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                let started = t.state == "active" && runningTask != t.task_id
+                if t.state == "active" { runningTask = t.task_id } else if runningTask == t.task_id { runningTask = nil }
+                pictures(now: started)
                 events.task(t)
             }
         case EventType.axQuery:

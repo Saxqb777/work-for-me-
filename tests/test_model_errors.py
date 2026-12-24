@@ -138,20 +138,17 @@ def test_brain_names_the_model_when_its_call_fails(monkeypatch):
     assert result.status == "error" and result.failed_model == "fake:scripted"
     assert result.error == "ConnectError: refused, key [redacted] (llm.example)"
     message = failure_message(result)
-    assert message == "Model call failed (fake:scripted): ConnectError: refused, key [redacted] (llm.example)"
-    assert "verification" not in message
+    assert message == "I can't reach the model. Check the internet connection and try again."
 
 
 def test_a_failure_outside_the_model_is_not_blamed_on_it(monkeypatch):
     result = run_failing(monkeypatch, provider_fails=False)
     assert result.status == "error" and result.failed_model == ""
-    assert failure_message(result) == "Task failed: RuntimeError: executor went away"
+    assert failure_message(result) == "Something went wrong on my side, so I stopped. Try again."
 
 
-def test_without_verification_only_for_a_done_claim():
+def test_may_be_done_only_for_a_done_claim():
     for status in ("error", "max_turns", "timeout", "stuck", "stopped"):
-        assert "verification" not in failure_message(RunResult(status, error="x", turns=2))
+        assert "may be done" not in failure_message(RunResult(status, error="x", turns=2))
     claim = RunResult("unverified", summary="sent", error="model said done but step_done returned no verdict")
-    assert (
-        failure_message(claim) == "Task ended without verification: model said done but step_done returned no verdict"
-    )
+    assert failure_message(claim) == "This may be done, but I could not see it on the screen. Have a look."

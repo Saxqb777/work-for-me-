@@ -65,8 +65,12 @@ public struct CompanionNotice: Equatable, Sendable {
             short = "I could not hear that"
         case "capture_start":
             short = "Screen capture stopped"
+        case "capture_stopped":
+            short = "Screen sharing was stopped"
         default:
-            if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
+            if let first = firstSentence(msg) {
+                short = first  // the brain's own plain words: "Claude refused the key"
+            } else if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
                 short = "The model refused the key"
             } else if lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") {
                 short = "The model is busy or out of quota"
@@ -79,6 +83,13 @@ public struct CompanionNotice: Equatable, Sendable {
             }
         }
         return CompanionNotice(short: short, full: msg.isEmpty ? short : msg)
+    }
+
+    /// The first of several sentences, without its full stop, when it fits.
+    static func firstSentence(_ text: String) -> String? {
+        guard let end = text.range(of: ". ") else { return nil }
+        let first = String(text[..<end.lowerBound])
+        return first.isEmpty || first.count > limit ? nil : first
     }
 
     // MARK: - The connection to the brain

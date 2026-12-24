@@ -79,6 +79,12 @@ Status: [ ] not started, [~] in progress, [x] done and tested.
       off, it sleeps with the microphone closed. Always off at launch. Needs the
       speech model on the Mac. Tested with stand-ins for the microphone, not
       yet with a real one
+- [x] A new picture of the screen whenever a job needs one, also when nothing
+      moves; the capture starts again after sleep or an error
+- [x] Its own key presses never flip the switch; ⌘ and ⇧⌘ keys are refused as
+      shortcuts; the model knows the words were heard and may be misheard
+- [x] Errors in plain words. The receipt has an X, a click elsewhere closes it,
+      errors leave by themselves
 - [x] No constant asking: in the owner's own jobs only paying, deleting,
       passwords, and sending or closing something they did not ask for
 
@@ -114,6 +120,11 @@ was not asked for (`safety/trust.py`). Jobs that are not in the owner's words
   step useless. Now: the switch (`server/listening.py`, `AppState.switchOn`),
   and asking by what a step does (`safety/trust.py`). Before a click on a bare
   point the app says what is there (`ax.query` with x and y).
+- 2026-12-24: the first run on the owner's Mac failed with "waiting for a fresh
+  frame": ScreenCaptureKit says nothing while the screen stands still, and
+  never again after some sleeps. Now `PictureWatch` takes pictures by hand and
+  tells a dead stream from a still screen. ⌘L as the switch clashed with the
+  browser keys a job presses (`OwnPresses`).
 - Later: the Rust line parser lacks `action`; "Clear memory" should also clear
   people; a setting for which Shortcuts may run; a Mac notification when a
   scheduled job waits for an OK.

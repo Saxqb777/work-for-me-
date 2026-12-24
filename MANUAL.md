@@ -172,7 +172,7 @@ To run the brain yourself (another port, a remote machine, your own keys from th
 workforme serve --provider openrouter:anthropic/claude-haiku-5.5 --decider openai:gpt-6-luna
 ```
 
-**Talk: switch it on.** Click the loop in the menu bar or press ⌃Space (Control and Space) once, from any app. The loop fills in, the menu bar says Listening, and you just talk. The same click or key switches it off, and so does saying "go to sleep". The default key is ⌃⇧Space (Control+Shift+Space) on a Mac with more than one keyboard layout, because macOS switches the input source on ⌃Space there; change it in Settings > Shortcuts. Or press ⇧⌘Space and type. Right-click the loop for the receipt, the Jobs window and Settings.
+**Talk: switch it on.** Click the loop in the menu bar or press ⌃Space (Control and Space) once, from any app. The loop fills in, the menu bar says Listening, and you just talk. The same click or key switches it off, and so does saying "go to sleep". The default key is ⌃⇧Space (Control+Shift+Space) on a Mac with more than one keyboard layout, because macOS switches the input source on ⌃Space there; change it in Settings > Shortcuts. Keys that belong to the app in front (⌘ or ⇧⌘ with a letter, such as ⌘L in a browser) are refused: a job presses them itself. Or press ⇧⌘Space and type. Right-click the loop for the receipt, the Jobs window and Settings.
 
 | You say or do | What happens |
 |---|---|
@@ -187,6 +187,12 @@ workforme serve --provider openrouter:anthropic/claude-haiku-5.5 --decider opena
 - It needs a speech model on this Mac (Settings > Voice). An open microphone is never sent to a company, and the sound is never saved. Only the words of a job go to your model.
 - Talk that does not sound like a request is checked first, by its words alone, and ignored when it was not meant for the app. It cannot tell one voice from another: switch it off in meetings.
 - While it speaks a reply it does not listen, so it does not take its own voice for a job.
+- Speech can mishear a name ("Jimin" for Gmail). The model is told the words were heard, so it goes by what you most likely meant.
+
+**The receipt.** It opens by itself when a job starts, needs your OK, answers or ends. Close it with the X or a click anywhere else.
+
+- Closing it does not stop the job. It stays away until the job needs your OK or ends.
+- An answer stays until you close it. What went wrong goes away by itself after a few seconds.
 
 Before you have a model key, try an instant command such as "scroll down" from the onboarding dry run.
 
@@ -208,6 +214,8 @@ The on-device Canary model uses this setting for English (`en`), French (`fr`), 
 | Accessibility | pressing buttons, focusing fields and inserting text; posting input; noticing when you touch the mouse or keyboard |
 | Microphone | open only while the switch (or Live) is on; off, it is closed |
 | Input Monitoring | only if macOS refuses the listen-only input tap without it |
+
+While the switch is on or a job runs, Work For Me takes a new picture of the screen every second even when nothing moves, and one at once when a job needs it. After sleep, a change of screens or an error it starts the capture again by itself. If you stop the sharing from macOS's own menu, it stays stopped until you switch Work For Me off and on.
 
 If screen capture cannot start, the overlay says why. Check Screen Recording for Work For Me under System Settings > Privacy & Security; after granting it, quit and reopen Work For Me, since macOS applies the permission only to a new launch. In Private mode, select an app and keep its window visible on the current desktop, then reconnect. Private mode never falls back to sharing your whole display.
 

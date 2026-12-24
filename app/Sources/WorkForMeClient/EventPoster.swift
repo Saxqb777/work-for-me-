@@ -133,6 +133,8 @@ public final class CGEventPoster: EventPoster {
                 let ev = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(stroke.code), keyDown: e.kind == .keyDown)
             else { throw PostError.createFailed(e.kind.rawValue) }
             tag(ev, flags: e.flags | stroke.flags)
+            // Before it goes out: a global shortcut on these keys must know it is not the user's press.
+            if e.kind == .keyDown { OwnPresses.shared.note(keyCode: UInt16(stroke.code), flags: e.flags | stroke.flags) }
             deliver(ev, target)
             downStrokes[key] = e.kind == .keyDown ? stroke : nil
         case .unicode:

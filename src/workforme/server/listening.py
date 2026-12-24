@@ -25,14 +25,17 @@ a company. The audio is kept in memory until it is transcribed, never written.
 from __future__ import annotations
 
 import asyncio
+import sys
 from contextlib import suppress
 
 from ..audio.endpoint import open_ended
+from ..audio.local_speech import LocalSpeechError
 from ..audio.stt import make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, is_filler, is_request, is_sleep, is_stop, is_wait, yes_or_no
 from ..audio.voice import VoicePipeline
 from ..config import split_spec
 from ..decide import base as dq
+from ..redact import error_text
 
 RATE = 24000
 # Audio waiting for a slow transcription; past it the oldest is dropped.
@@ -168,7 +171,7 @@ class Listening:
             pipe.stt_failures.clear()
             self._failures += 1
             if self._failures >= MAX_FAILURES:
-                await self.turn_off(error=f"Speech could not be understood: {exc}"[:300])
+                await self.turn_off(error=_ended(exc))
 
         pipe.on_final, pipe.on_error = said, failed
         try:
@@ -176,7 +179,7 @@ class Listening:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            await self.turn_off(error=f"Listening stopped: {exc}"[:300])
+            await self.turn_off(error=_ended(exc))
 
     def _speech(self, on: bool) -> None:
         self._speaking = on
@@ -253,7 +256,7 @@ class Listening:
         if not s.turn_busy():
             try:
                 s.request_pointer = s.pointer_now()
-                await s.start(text, user=True, maybe_not=MAYBE_NOT if unsure else None)
+                await s.start(text, user=True, heard=True, maybe_not=MAYBE_NOT if unsure else None)
                 return
             except ValueError:
                 if not s.turn_busy():
@@ -287,7 +290,7 @@ class Listening:
             self._next.clear()
             if not missed or not self.on:
                 return
-            await self._guarded(s.start(". ".join(t.rstrip(" .") for t in missed), user=True))
+            await self._guarded(s.start(". ".join(t.rstrip(" .") for t in missed), user=True, heard=True))
 
     async def _meant_for_us(self, text: str) -> float | None:
         """How likely the words were meant for the app; None: cannot say."""
@@ -303,6 +306,14 @@ class Listening:
     async def close(self) -> None:
         with suppress(Exception):
             await self.turn_off(notify=False)
+
+
+def _ended(exc: Exception) -> str:
+    """Why the switch went off by itself, in plain words; the log names the error."""
+    print(f"listening stopped: {error_text(exc)}", file=sys.stderr, flush=True)
+    if isinstance(exc, LocalSpeechError):
+        return str(exc)[:300]  # written for the user
+    return "I stopped listening because I kept failing to understand speech. Switch me on to try again."
 
 
 def _not_ready(spec: str) -> str | None:

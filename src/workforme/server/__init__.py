@@ -29,6 +29,10 @@ from ..browser.store import BrowserStore
 from .dispatch import DryRunOnly, MissingKey
 from .session import Session
 
+# Something the app asked for could not be taken: a bad event, or a job while
+# another one runs.
+BUSY = "That did not go through. If a job is running, stop it or let it finish, then try again."
+
 
 def socket_path(port):
     directory = Path.home() / ".workforme"
@@ -163,7 +167,7 @@ class Hub:
                     await s.emit(
                         "error",
                         code="bad_event",
-                        message="Invalid event or busy session",
+                        message=BUSY,
                     )
         except (ValueError, TypeError, KeyError, IndexError, RecursionError, TimeoutError):
             await ws.close(1008, "invalid session.create or missing consent")

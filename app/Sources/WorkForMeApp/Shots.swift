@@ -29,7 +29,8 @@ enum Shots {
         let state = sample()
         let w: NSWindow
         switch name {
-        case "receipt", "receipt-voice", "receipt-on", "receipt-heard", "receipt-job", "receipt-ok", "receipt-demo":
+        case "receipt", "receipt-voice", "receipt-on", "receipt-heard", "receipt-job", "receipt-ok", "receipt-demo",
+             "receipt-problem":
             switch name {
             case "receipt":  // idle: no job in hand, recent jobs below
                 state.tasks.removeAll { $0.state == "active" }
@@ -47,6 +48,12 @@ enum Shots {
                 state.tasks[0].steps[2].status = .active
                 state.listening = true
                 state.heard = "and tell it to keep it to 5 bullets"
+            case "receipt-problem":  // on, and the last job did not work
+                state.tasks.removeAll { $0.state == "active" }
+                state.label = .listening
+                state.listening = true
+                state.heard = "open Teams"
+                state.showProblem("Claude refused the key. Check it in Settings > Models.")
             case "receipt-job":
                 state.label = .working
                 state.tasks[0].steps[2].status = .active

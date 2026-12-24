@@ -334,7 +334,8 @@ final class AppState: ObservableObject {
     @Published var openShortcutNote: String?
     /// The open shortcut, only when it works on this Mac.
     var workingOpenShortcut: Shortcut? { openShortcutNote == nil ? companion.open : nil }
-    /// Set on the launch where a saved ⌃Space was changed to ⌃⇧Space.
+    /// Set on the launch where the saved switch shortcut was changed: a
+    /// ⌃Space macOS holds, or one the rules no longer allow (⌘L).
     @Published var talkMovedNote: String?
     /// The latest answer Work For Me gave in words (Copy / Insert).
     @Published var answer: String?
@@ -443,11 +444,13 @@ final class AppState: ObservableObject {
         // default, and a saved ⌃Space once (the popover says so). Sample and
         // self-test settings keep the plain default.
         var talkMoved = false
+        var talkRefused: Shortcut?
         if d === UserDefaults.standard {
             let loaded = CompanionSettings.load(from: d, symbolicHotKeys: AppState.symbolicHotKeys,
                                                 keyboardSources: AppState.keyboardSources)
             companion = loaded.settings
             talkMoved = loaded.moved
+            talkRefused = loaded.refused
         } else {
             companion = CompanionSettings.load(from: d)
         }
@@ -494,6 +497,7 @@ final class AppState: ObservableObject {
             d.removeObject(forKey: "disclosureAccepted")
         }
         if talkMoved { talkMovedNote = SystemShortcuts.movedNote() }
+        if let old = talkRefused { talkMovedNote = SystemShortcuts.refusedNote(from: old, to: companion.talk) }
         Theme.Buddy.speed = cursorSpeed  // didSet does not run in init
         overlay.drawing.setVisibleToModel(drawingsVisible)
         if !drawingOn { overlay.drawing.store.setPaused(true) }
@@ -1290,6 +1294,11 @@ final class AppState: ObservableObject {
     // MARK: - Task bookkeeping
 
     func taskUpdated(_ t: TaskUpdated) {
+        let before = current?.id
+        defer {
+            // What went wrong before the new job is over; an answer stays until you close it.
+            if answerIsProblem, let now = current?.id, now != before { answer = nil }
+        }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),

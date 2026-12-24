@@ -117,8 +117,9 @@ async def events(ws, seconds):
 
 async def new_picture(ws):
     """After a stop the next job waits for a picture taken later. The app
-    sends one every second; here a tick of the coarsest clock (Windows: 16 ms)
-    is enough."""
+    takes one at once when a job starts, also when nothing on the screen moves
+    (StillScreenTests in the Mac app); here a tick of the coarsest clock
+    (Windows: 16 ms) is enough."""
     await asyncio.sleep(0.05)
     await ws.send(frame(seq=18))
 
@@ -345,7 +346,8 @@ def test_a_speech_model_that_keeps_failing_switches_it_off(setup):
             for _ in range(3):
                 await mic.say()
             state = await until(ws, "listen.state")
-            assert state["on"] is False and "model crashed" in state["error"]
+            assert state["on"] is False and state["error"].startswith("I stopped listening because")
+            assert "crashed" not in state["error"]
 
     asyncio.run(run())
 
@@ -482,3 +484,74 @@ def test_added_words_allow_and_take_back(monkeypatch):
     gate.approved = {SEND}
     gate.also("wait, don't send it yet")
     assert SEND not in gate.wants.may and not gate.approved
+
+
+# ------------------------------------------------------- no picture, misheard
+def test_without_a_picture_it_says_so_in_plain_words(setup, monkeypatch):
+    """Off, on, and the screen never sends anything new: no Python error name."""
+    from workforme.server import session as session_mod
+
+    monkeypatch.setattr(session_mod, "FRESH_WAIT_S", 0.1)
+    setup("Open the settings of Chrome and read them to me.")
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await send(ws, "listen.set", on=False)
+            await until(ws, "listen.state", on=False)
+            await send(ws, "listen.set", on=True)
+            await until(ws, "listen.state", on=True)
+            await mic.say()
+            error = await until(ws, "error")
+            assert error["message"].startswith("I can't see your screen right now")
+            assert "Error" not in error["message"] and "frame" not in error["message"]
+
+    asyncio.run(run())
+
+
+def test_the_planner_is_told_the_words_were_heard(setup):
+    from workforme.server.session import HEARD
+
+    setup("Read the chat.")
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            briefs = []
+            made = s.brain
+            s.brain = lambda *a, **kw: briefs.append(made(*a, **kw)) or briefs[-1]
+            await mic.say()
+            await until(ws, "task.updated", state="done")
+            assert any(HEARD in b.hints for b in briefs)
+            # Typed words are exact: no such note.
+            briefs.clear()
+            await send(ws, "input.text.append", text="Read the chat again.")
+            await until(ws, "task.updated", state="done")
+            assert briefs and not any(HEARD in b.hints for b in briefs)
+
+    asyncio.run(run())
+
+
+def test_a_misheard_app_name_goes_to_the_planner(setup):
+    """ "Open Jimin": no such app, so the planner works out what was meant."""
+    from workforme.server.session import HEARD, NO_SUCH_APP
+
+    setup("Open Jimin.", script=['done "opened Gmail"\n'])
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            briefs = []
+            made = s.brain
+            s.brain = lambda *a, **kw: briefs.append(made(*a, **kw)) or briefs[-1]
+            await mic.say()
+            cmds = (await until(ws, "computer.commands"))["cmds"]
+            assert cmds[0]["line"] == 'open "Jimin"'
+            refused = dict(cmd_id=cmds[0]["cmd_id"], at=1, ok=False, error="open_not_found")
+            await send(ws, "computer.command.results", results=[refused])
+            seen = []
+            async with asyncio.timeout(10):
+                while not seen or seen[-1]["type"] != "task.updated" or seen[-1]["data"]["state"] != "done":
+                    if (e := await next_event(ws)) is not None:
+                        seen.append(e)
+            assert "error" not in kinds(seen)
+            assert HEARD in briefs[-1].hints and NO_SUCH_APP in briefs[-1].hints
+
+    asyncio.run(run())

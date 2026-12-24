@@ -38,8 +38,9 @@ def test_model_error_reaches_the_user_history_and_log(monkeypatch, capsys):
     fake_key = "-".join(["sk", "test", "0123456789abcdef"])  # joined at runtime: not a literal for secret scanners
     monkeypatch.setenv("OPENAI_API_KEY", fake_key)
     result = RunResult("error", error=f"HTTPStatusError: 401 Unauthorized for key {fake_key}")
+    result.failed_model = "anthropic:claude"
     errors, notes, state = finish(result)
-    message = "Task failed: HTTPStatusError: 401 Unauthorized for key [redacted]"
+    message = "Claude refused the key. Check it in Settings > Models."
     assert errors == [{"code": "error", "message": message}]
     assert notes == [message]
     assert state == "stopped"
@@ -50,16 +51,16 @@ def test_model_error_reaches_the_user_history_and_log(monkeypatch, capsys):
 @pytest.mark.parametrize(
     "result, message",
     [
-        (RunResult("max_turns", turns=6), "Stopped after 6 turns without finishing"),
-        (RunResult("timeout"), "Task exceeded its time limit"),
-        (RunResult("max_turns", turns=1), "Stopped after 1 turn without finishing"),
+        (RunResult("max_turns", turns=6), "I ran out of steps before finishing (6 steps)."),
+        (RunResult("timeout"), "This took too long, so I stopped."),
+        (RunResult("max_turns", turns=1), "I ran out of steps before finishing (1 step)."),
         (
             RunResult("stuck", error="the same actions ran 3 turns in a row without finishing: click 746 519"),
             "Stopped: the same actions kept repeating without progress",
         ),
         (
             RunResult("unverified", summary="opened Mail", error="model said done but step_done p=0.20 < 0.5"),
-            "Task ended without verification: model said done but step_done p=0.20 < 0.5",
+            "This may be done, but I could not see it on the screen. Have a look.",
         ),
     ],
 )
@@ -70,12 +71,12 @@ def test_each_status_has_its_own_message(result, message):
     assert notes == (["Not verified: opened Mail"] if result.status == "unverified" else [message])
 
 
-def test_unexpected_exception_is_named_not_hidden(capsys):
+def test_an_unexpected_exception_is_plain_to_the_user_and_named_in_the_log(capsys):
     errors, notes, state = finish(raises=ValueError("frame ring closed"))
-    assert errors == [{"code": "task", "message": "Task failed: ValueError: frame ring closed"}]
-    assert notes == ["Task failed: ValueError: frame ring closed"]
+    assert errors == [{"code": "task", "message": "Something went wrong on my side, so I stopped. Try again."}]
+    assert notes == [errors[0]["message"]]
     assert state == "stopped"
-    assert "frame ring closed" in capsys.readouterr().err
+    assert "ValueError: frame ring closed" in capsys.readouterr().err
 
 
 def test_done_is_not_an_error():
@@ -96,10 +97,12 @@ def test_planner_proxy_error_hides_the_password(monkeypatch, capsys, sep):
     password = "ab" + sep + FAKE_PASS
     monkeypatch.setenv("SOCKS_PROXY", "socks5h://user:" + quote(password, safe="") + "@127.0.0.1:9")
     error = f"InvalidProxy: socks5h://user:{password}@127.0.0.1:9 (password {password} rejected)"
-    errors, notes, _ = finish(RunResult("error", error=error))
+    errors, notes, _ = finish(RunResult("error", error=error, failed_model="anthropic:claude"))
     shown = errors[0]["message"]
-    assert shown.startswith("Task failed: InvalidProxy: socks5h://[redacted]@127.0.0.1:9")
-    for text in (shown, notes[0], capsys.readouterr().err):
+    assert shown == "I can't reach Claude. Check the internet connection and try again."
+    log = capsys.readouterr().err
+    assert "InvalidProxy: socks5h://[redacted]@127.0.0.1:9" in log
+    for text in (shown, notes[0], log):
         assert FAKE_PASS not in text, text
 
 
@@ -107,23 +110,20 @@ def test_message_is_bounded():
     assert len(failure_message(RunResult("error", error="x" * 2000))) == 300
 
 
-def test_model_failure_names_the_model_not_verification(capsys):
-    # A provider error (bad key, rate limit, network, unreadable reply) says
-    # the model call failed and why; never "without verification".
+def test_model_failure_says_what_to_do_and_the_log_names_the_model(capsys):
     result = RunResult("error", error="HTTP 429 from api.openai.com: Rate limit reached (rate_limit_exceeded)")
     result.failed_model = "openai:gpt-6-luna"
     errors, notes, state = finish(result)
-    message = (
-        "Model call failed (openai:gpt-6-luna): HTTP 429 from api.openai.com: Rate limit reached (rate_limit_exceeded)"
-    )
+    message = "OpenAI is busy or at its limit. Wait a minute and try again."
     assert errors == [{"code": "error", "message": message}]
     assert notes == [message] and state == "stopped"
-    assert f"error: {message}" in capsys.readouterr().err
+    log = capsys.readouterr().err
+    assert f"error: {message} ([openai:gpt-6-luna] HTTP 429 from api.openai.com: Rate limit reached" in log
 
 
 def test_multiline_error_is_one_line():
     message = failure_message(RunResult("error", error="HTTP 500\n<html>\n  oops"))
-    assert message == "Task failed: HTTP 500 <html> oops"
+    assert message == "HTTP 500 <html> oops"
 
 
 @pytest.mark.parametrize("line", ['type "private note"', 'type #3 "private note"', 'type "truncated'])
@@ -138,5 +138,5 @@ def test_stuck_never_repeats_typed_text(line, capsys):
 
 def test_timeout_is_logged(capsys):
     errors, notes, _ = finish(raises=TimeoutError())
-    assert errors == [{"code": "timeout", "message": "Task exceeded its time limit"}]
-    assert "timeout: Task exceeded its time limit" in capsys.readouterr().err
+    assert errors == [{"code": "timeout", "message": "This took too long, so I stopped."}]
+    assert "timeout: This took too long, so I stopped." in capsys.readouterr().err

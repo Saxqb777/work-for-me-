@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from .. import draw, instant, undo
+from .. import draw, instant, plain, undo
 from ..app_notes import AppNotes
 from ..skills import SkillPacks
 from ..audio.local_speech import LocalSpeechError, is_local
@@ -213,22 +213,18 @@ def log(line: str) -> None:
 
 
 def failure_message(result) -> str:
-    """What the user sees when a planned task ends without `done`: the
-    status in plain words, plus the error when there is one (keys scrubbed,
-    one line). "without verification" is kept for a model that said done
-    without the screen showing it."""
+    """What the user reads when a planned job ends without `done`: what
+    happened and what to do, in plain words (keys scrubbed, one line). The
+    technical reason goes to the log (`failure_detail`)."""
     reason = " ".join(redact(result.error or "").split())
     if result.status == "error":
         model = getattr(result, "failed_model", "")
-        if model:
-            text = f"Model call failed ({model})" + (f": {reason}" if reason else "")
-        else:
-            text = "Task failed" + (f": {reason}" if reason else "")
+        text = plain.model_trouble(model, reason) if model else plain.job_trouble(reason)
     elif result.status == "max_turns":
-        unit = "turn" if result.turns == 1 else "turns"
-        text = f"Stopped after {result.turns} {unit} without finishing"
+        unit = "step" if result.turns == 1 else "steps"
+        text = f"I ran out of steps before finishing ({result.turns} {unit})."
     elif result.status == "timeout":
-        text = "Task exceeded its time limit"
+        text = plain.TOO_LONG
     elif result.status == "stuck":
         # The repeat guard's reason quotes the repeated lines, which can hold
         # text the model typed: never echoed to the overlay, History or log.
@@ -236,10 +232,20 @@ def failure_message(result) -> str:
     elif result.status == "budget":
         text = "Stopped at today's spending cap. Raise it in Settings > Models"
     elif result.status == "stopped":
-        text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
+        text = "Stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
     else:
-        text = "Task ended without verification" + (f": {reason}" if reason else "")
+        text = "This may be done, but I could not see it on the screen. Have a look."
     return text[:300]
+
+
+def failure_detail(result) -> str:
+    """The technical reason of a failed job, for the log: the error as it
+    was, and the model whose call failed."""
+    reason = " ".join(redact(result.error or "").split())
+    if result.status == "stuck":
+        return ""  # quotes lines that can hold typed text
+    model = getattr(result, "failed_model", "")
+    return (f"[{model}] {reason}" if model else reason)[:500]
 
 
 def acting_code(exc: AgentActing) -> str:
@@ -258,8 +264,23 @@ def failure_note(result, message: str) -> str:
     return message
 
 
+# For jobs that were spoken. Speech recognition writes a wrong word that sounds
+# the same: "Open Jimin" for "Open Gmail".
+HEARD = (
+    "These words were spoken and written down by speech recognition, so a word or name can be wrong while "
+    'sounding alike. Go by what makes sense on a computer ("open Jimin" means open Gmail, "search for Anttropic" '
+    "means Anthropic) and use the right spelling when you type it. Ask only if you cannot tell what was meant."
+)
+NO_SUCH_APP = (
+    "No app or folder on this computer has the name that was heard. It may be a website (open it in the browser) "
+    "or a misheard name."
+)
+
 # How long stop waits for cancelled Live tools to send their "stopped" reply.
 LIVE_TOOL_STOP_WAIT_S = 2.0
+# How long a job waits for a picture newer than the last stop. The app takes
+# one at once when a job starts, and one every few seconds by itself.
+FRESH_WAIT_S = 5.0
 
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120
@@ -780,7 +801,7 @@ class Session:
     async def _start_early_plan(self, plan):
         EARLY_PLAN.set(plan)  # this task and the plan job it starts hold back their events
         try:
-            described = await self.start(plan.text, user=True, early=plan)
+            described = await self.start(plan.text, user=True, early=plan, heard=True)
         except Exception:
             described = None  # the normal path at the release reports any problem
         if described is None or self.early_plan is not plan:
@@ -859,7 +880,7 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped():
-                await self.start(text, user=True)  # spoken by the user
+                await self.start(text, user=True, heard=True)
         except Exception as exc:
             await self.speech_failed(exc, failure)
 
@@ -1317,6 +1338,8 @@ class Session:
         if b is None or b.gate.wants is None or not self.turn_busy() or getattr(b, "replaying", False):
             return None
         b.tell(text)
+        if HEARD not in b.hints:
+            b.hints.append(HEARD)
         # More to do gets more turns and time.
         turns, seconds = self.cfg.limits_for(self.mode, text)
         if isinstance(b.cfg, BrainConfig):
@@ -1327,13 +1350,24 @@ class Session:
         return b
 
     async def start(
-        self, text, mode=None, provider=None, decider=None, key=None, user=False, early=None, maybe_not=None
+        self,
+        text,
+        mode=None,
+        provider=None,
+        decider=None,
+        key=None,
+        user=False,
+        early=None,
+        maybe_not=None,
+        heard=False,
     ):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not.
         maybe_not: the line that lets the planner ignore words that may not
         have been meant for it (listening.MAYBE_NOT).
+        heard: the words came from speech recognition, so a name in them may
+        be wrong (HEARD).
         early: an EarlyPlan (plan_early): planned by the model only, never an
         instant command or a routine (None is returned instead), and the
         brain's acting lines wait for its release."""
@@ -1395,7 +1429,7 @@ class Session:
             if intent is not None:
                 if early is not None:
                     return None  # runs at once, without a model: only after the release
-                return self.start_instant(text, intent, mode, decider, user=user)
+                return self.start_instant(text, intent, mode, decider, user=user, heard=heard)
         self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
@@ -1430,6 +1464,8 @@ class Session:
             # Typed, spoken, scheduled or sent from their phone: their own
             # words, with those of a routine they taught by the name they said.
             b.gate.own_job(f"{text}. {request}" if request else text)
+        if heard:
+            b.hints.append(HEARD)
         if maybe_not:
             b.hints.append(maybe_not)
             b.may_ignore = True
@@ -1571,8 +1607,8 @@ class Session:
 
     async def fresh(self):
         if self.fresh_after is not None:
-            if not await self.ring.wait_for(lambda f: f.t > self.fresh_after, 5):
-                raise ValueError("waiting for a fresh frame")
+            if not await self.ring.wait_for(lambda f: f.t > self.fresh_after, FRESH_WAIT_S):
+                raise plain.NoPicture(self.frames_held[0] if self.frames_held else "")
             self.fresh_after = None
 
     async def _cancelled_job(self, t):
@@ -1654,10 +1690,11 @@ class Session:
                 message = failure_message(result)
                 self.tasks.note(failure_note(result, message), t.id)
                 self.stopped.add(t.id)
-                log(f"task {t.id} {result.status}: {message}")
+                detail = failure_detail(result)
+                log(f"task {t.id} {result.status}: {message}" + (f" ({detail})" if detail else ""))
                 await self.emit("error", code=result.status, message=message)
         except TimeoutError:
-            message = "Task exceeded its time limit"
+            message = plain.TOO_LONG
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
@@ -1679,11 +1716,12 @@ class Session:
         await self.label("Listening")
 
     async def task_crashed(self, t, exc: Exception) -> None:
-        """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
-        message = f"Task failed: {error_text(exc)}"[:300]
+        """An unexpected exception ended the task: the user reads plain
+        words, the log names it."""
+        message = plain.crash(exc)[:300]
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
-        log(f"task {t.id} failed: {message}")
+        log(f"task {t.id} failed: {error_text(exc)}")
         await self.emit("error", code="task", message=message)
 
     # ------------------------------------------------------- instant commands
@@ -1697,7 +1735,7 @@ class Session:
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
     }
 
-    def start_instant(self, text, intent, mode=None, decider=None, user=False):
+    def start_instant(self, text, intent, mode=None, decider=None, user=False, heard=False):
         """Run an instant command as a task of its own (src/workforme/instant.py)."""
         self.last_lesson = None
         self.mode = mode or self.mode
@@ -1708,7 +1746,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider))
+        self.job = asyncio.create_task(self.run_instant(t, intent, decider, heard))
         return self.describe(t)
 
     def pointer_px(self, frame):
@@ -1718,9 +1756,11 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None):
+    async def run_instant(self, t, intent, decider=None, heard=False):
         """The matched lines go through the same safety gate, mode checks and
-        client acknowledgements as a model's lines; no model is called."""
+        client acknowledgements as a model's lines; no model is called.
+        heard: a spoken `open` that finds no such app goes to the planner:
+        the name was misheard ("open Jimin") or is a website ("open Gmail")."""
         b = None
         status = "stopped"
         try:
@@ -1739,6 +1779,10 @@ class Session:
                 await self.publish_tasks()
                 await b.raw(lines)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+            if heard and intent.kind == "open" and any(m.extra.get("error") == "open_not_found" for m in failed):
+                if (planner := self.planner_for(t, decider)) is not None:
+                    status = "planned"
+                    return await self.plan(planner, t)
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
@@ -1753,7 +1797,7 @@ class Session:
                         else "stopped"
                     )
                 )
-                why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
+                why = self.INSTANT_ERRORS.get(why.split(":")[0]) or plain.refusal(why)
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
             else:
                 status = "done"
@@ -1767,7 +1811,7 @@ class Session:
             await self.emit("error", code="instant", message=str(exc))
         except TimeoutError:
             status = "timeout"
-            message = "Task exceeded its time limit"
+            message = plain.TOO_LONG
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="timeout", message=message)
@@ -1784,6 +1828,23 @@ class Session:
         self.current = None
         await self.publish_tasks()
         await self.label("Listening")
+
+    def planner_for(self, t, decider=None):
+        """The planner for a spoken job an instant command could not do, or
+        None when no model can run here."""
+        try:
+            self.require_key(self.cfg.provider)
+        except MissingKey:
+            return None
+        if scripted(self.cfg.provider) and not self.scripted_ok(self.mode):
+            return None
+        b = self.brain(decider=decider, planning=True)
+        self.add_book_hint(b, t.title)
+        if t.id in self.user_tasks:
+            b.gate.own_job(t.title)
+        b.hints.append(HEARD)
+        b.hints.append(NO_SUCH_APP)
+        return b
 
     def start_undo(self, text, req, mode=None, decider=None, user=False):
         """Undo Work For Me's own recent steps as a task of its own (undo.py)."""
@@ -1867,8 +1928,8 @@ class Session:
         except TimeoutError:
             status = "timeout"
             self.stopped.add(t.id)
-            self.tasks.note("Task exceeded its time limit", t.id)
-            await self.emit("error", code="timeout", message="Task exceeded its time limit")
+            self.tasks.note(plain.TOO_LONG, t.id)
+            await self.emit("error", code="timeout", message=plain.TOO_LONG)
         except asyncio.CancelledError:
             await self._cancelled_job(t)
             raise
@@ -1949,8 +2010,8 @@ class Session:
         except Exception as exc:
             # Say why (no key, a dead proxy) instead of a bare "cannot start".
             # redact() scrubs URL credentials and the proxy passwords in use.
-            reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
-            print(f"Live startup failed: {reason}", file=sys.stderr, flush=True)
+            reason = " ".join(redact(str(exc)).split())[:300] or plain.WENT_WRONG
+            print(f"Live startup failed: {type(exc).__name__}: {reason}", file=sys.stderr, flush=True)
             if backend is not None:
                 with suppress(Exception):  # keep the original startup error
                     await backend.close()

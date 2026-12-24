@@ -54,6 +54,7 @@ from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
+from ..plain import NO_PICTURE
 from ..platforms import resolve_platform
 from .prompt import build_context, system_prompt
 from .route import is_chain
@@ -2440,7 +2441,7 @@ class Brain:
         if first is None:
             return RunResult(
                 "error",
-                error="no frames captured (Screen Recording permission? The Mac app also holds frames while Accessibility is off or a focused password field cannot be hidden)",
+                error=NO_PICTURE,
             )
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
