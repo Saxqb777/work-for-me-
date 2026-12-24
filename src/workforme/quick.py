@@ -211,7 +211,8 @@ def _parts(text: str) -> list[str]:
     out, start, at = [], 0, 0
     while m := _JOINT.search(text, at):
         rest = text[m.end() :]
-        if m.start() > start and (is_request(rest) or sums.parse(rest, Fraction(1)) is not None):
+        next_part = _JOINT.split(rest, maxsplit=1)[0]
+        if m.start() > start and (is_request(rest) or sums.parse(next_part, Fraction(1)) is not None):
             out.append(text[start : m.start()])
             start = m.end()
         at = m.end()

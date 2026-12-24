@@ -53,9 +53,19 @@ allow "$HOME$SYSTEM_DB" kTCCServiceMicrophone
 sudo killall tccd 2>/dev/null || true
 sleep 1
 
-# A Chrome that was set up once, as on a Mac in use: no welcome window.
+echo "== a Chrome that was opened before, as on a Mac in use"
+# No welcome window, and macOS has checked it (that takes a minute here).
 mkdir -p "$HOME/Library/Application Support/Google/Chrome"
 touch "$HOME/Library/Application Support/Google/Chrome/First Run"
+sudo xattr -dr com.apple.quarantine "$CHROME" 2>/dev/null || true
+open -g "$CHROME"
+n=0
+until pgrep -f "Google Chrome Helper" >/dev/null || [ "$n" -ge 150 ]; do sleep 1; n=$((n + 1)); done
+sleep 5
+screencapture -x -t jpg "$OUT/chrome-ready.jpg" || true
+pkill -TERM -x "Google Chrome" || true
+sleep 3
+echo "   ready after $n s"
 
 echo "== the speech model, for the spoken jobs"
 brain() { "$APP/Contents/Resources/brain/python/bin/python3" -I -B -u -m workforme.cli "$@"; }

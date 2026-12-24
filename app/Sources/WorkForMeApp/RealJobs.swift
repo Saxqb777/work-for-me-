@@ -231,7 +231,7 @@ enum RealJobs {
 
     private static func bar() -> Bool { NSApp.windows.contains { $0 is ReceiptPanel && $0.isVisible } }
 
-    private static func tenths(_ s: Double) -> Double { (s * 10).rounded() / 10 }
+    private static func tenths(_ s: Double) -> NSDecimalNumber { NSDecimalNumber(string: String(format: "%.1f", max(0, s))) }
 
     private static func picture(_ name: String) {
         let p = Process()

@@ -203,8 +203,13 @@ public final class Executor {
     public static let noAccessibility = "no_accessibility"
     /// How long drive mode waits for the target to come forward after a click.
     public var frontmostWait: Double = 0.5
-    /// How long drive mode waits for what it opened to be in front.
+    /// How long drive mode waits for what it opened to be in front, once it runs.
     public var openWait: Double = 6
+    /// And before that for an app that is still starting: a big one, or one that
+    /// macOS checks first because it is new.
+    public var startWait: Double = 18
+    /// The app has a process and is not ready yet. Replaceable in tests.
+    public var starting: (pid_t) -> Bool = { NSRunningApplication(processIdentifier: $0)?.isFinishedLaunching == false }
     /// Brings an app forward that opened behind the others. Replaceable in tests.
     public var bringForward: (pid_t) -> Void = { pid in
         _ = AXNode.application(pid: pid).set("AXFrontmost", kCFBooleanTrue)
@@ -843,11 +848,14 @@ public final class Executor {
     func cameForward(_ path: String?) -> String? {
         guard let path else { return nil }
         let start = Date()
+        var ready = start
         var pushed = false
         while true {
             let pid = runningPID(path)
             if let pid, frontmostPID() == pid { return appName(pid) }
-            let waited = Date().timeIntervalSince(start)
+            let now = Date()
+            if let pid, now.timeIntervalSince(start) < startWait, starting(pid) { ready = now }
+            let waited = now.timeIntervalSince(ready)
             if waited >= openWait || stopped() { return nil }
             if !pushed, waited >= min(0.5, openWait / 2), let pid {
                 pushed = true

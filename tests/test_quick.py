@@ -57,6 +57,7 @@ def did(text, **kw):
         ("open calculator and do 100 plus 100", [("sum", "100+100=")]),
         ("open notes and type hello", [("open", "notes"), ("keys", "type")]),
         ("what is 5 times 5 and open notes", [("sum", "5*5="), ("open", "notes")]),
+        ("5 plus 3, then times 2, then minus 1", [("sum", "5+3="), ("sum", "8*2="), ("sum", "16-1=")]),
     ],
 )
 def test_simple_jobs(text, steps):

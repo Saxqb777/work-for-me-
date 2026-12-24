@@ -54,6 +54,20 @@ import Testing
         let t = Date()
         #expect(e.execute(.open(target: "Safari"), mapping: nil).observed["opened_app"] == nil)
         #expect(Date().timeIntervalSince(t) < 5)
+        // An app that takes long to start gets the time; a dead one does not.
+        e.stopped = { false }
+        e.openWait = 0.1
+        e.startWait = 5
+        let started = Date()
+        e.starting = { _ in
+            if Date().timeIntervalSince(started) > 0.5 { front = 42 }
+            return true
+        }
+        #expect(e.execute(.open(target: "Safari"), mapping: nil).observed["opened_app"] == "Safari")
+        front = 1
+        e.starting = { _ in true }
+        e.startWait = 0.3
+        #expect(e.execute(.open(target: "Safari"), mapping: nil).observed["opened_app"] == nil)
         // Behind other windows nothing comes forward, so nothing is claimed.
         let back = executor(.background, opens: Opens())
         back.runningPID = { _ in 42 }
