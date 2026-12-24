@@ -18,15 +18,16 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from .. import draw, instant, plain, undo
+from .. import draw, instant, plain, quick, undo
 from ..app_notes import AppNotes
 from ..skills import SkillPacks
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.endpoint import CHECK_MS, SHORT_MS, complete_request
 from ..audio.stt import AudioTooLong, MissingSTTKey, make_stt, voice_stays_local
-from ..audio.utterance import clean_transcript, heard_speech, is_stop
+from ..audio.utterance import clean_transcript, heard_speech, is_resume, is_stop
 from ..brain import BrainConfig
+from ..brain.loop import same_app
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
 from ..config import split_spec
@@ -44,6 +45,7 @@ from ..safety.gate import TypedLine
 from ..tasks import TaskStore, teach
 from ..tasks.routines import Recording
 from ..jsonstore import StoreError
+from ..open_links import SCHEME, link_error
 from ..memory import MemoryBook, MemoryBookError, apply_command, parse_command as memory_command
 from ..browser.page import PageSource, SessionElements
 from ..elements import ElementStore
@@ -277,11 +279,36 @@ NO_SUCH_APP = (
     "or a misheard name."
 )
 
+
+@dataclass(frozen=True)
+class Paused:
+    """A job of the user's that stopped before it was finished."""
+
+    title: str
+    did: tuple[str, ...]  # the last lines that ran
+    t: float
+
+    def hint(self) -> str:
+        done = f" These steps ran: {'; '.join(self.did)}." if self.did else ""
+        return (
+            "This job was started before and stopped halfway; the user now says to continue." + done + " Look at the "
+            "screen first and go on from what it shows. Do not do again what is already done."
+        )
+
+
 # How long stop waits for cancelled Live tools to send their "stopped" reply.
 LIVE_TOOL_STOP_WAIT_S = 2.0
 # How long a job waits for a picture newer than the last stop. The app takes
 # one at once when a job starts, and one every few seconds by itself.
 FRESH_WAIT_S = 5.0
+# How long "continue" goes on with a job that stopped, and an answer may
+# follow what a job asked.
+PAUSED_S = 900.0
+ASKED_S = 120.0
+# How long an app that was opened gets to come to the front.
+IN_FRONT_S = 4.0
+# The client's word for "there is no app by that name".
+NO_APP = frozenset({"open_not_found", "action_app_missing"})
 
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120
@@ -438,6 +465,12 @@ class Session:
         self.routines = {}  # supplied by this client only, never read from another session
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
+        self.past = quick.Past()  # the last answer and website, for words that go on from them
+        self.opened_app = ""  # what the last `open` brought to the front, as the client saw it
+        self.ended = None  # (title, brain clock) of the last job, however it ended
+        self.asking = set()  # ids of jobs that ended with a question
+        self.paused = None  # Paused: a job that stopped before it was finished
+        self.asked = None  # (task id, question, brain clock): the last job ended with it
         self.request_pointer = None  # {x, y} global points sent with the current request
         self.telemetry = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
@@ -1151,6 +1184,8 @@ class Session:
             # "user": typed, spoken or re-activated in the app. The app's
             # memory keeps only these, never a task the model added.
             origin="user" if t.id in self.user_tasks else "model",
+            # It ended by asking them something: no tick, their next words go on.
+            **({"asks": True} if t.id in self.asking else {}),
         )
 
     async def publish_tasks(self, completed=None, candidate=None):
@@ -1411,6 +1446,15 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        goes_on = []  # what these words go on from, for the planner
+        if user and key is None and provider is None:
+            if (paused := self.paused_now()) is not None and is_resume(text):
+                text = paused.title
+                goes_on.append(paused.hint())
+            elif (question := self.asked_now()) is not None:
+                goes_on.append(f"You ended the last job by asking the user {question[:300]!r}. This is their answer.")
+            if early is None:
+                self.paused = self.asked = None
         routine = None
         taught = None
         if user and key is None and provider is None:
@@ -1455,17 +1499,10 @@ class Session:
             if req.explicit or self.journal.recent(self.clock.now()):
                 return self.start_undo(text, req, mode, decider, user=user)
         if routine is None and taught is None and key is None and provider is None:
-            # Browser shortcuts need the app input goes to: the target, else
-            # the app the client reports in front (None when it does not say).
-            front = self.state.get("frontmost_app")
-            app = self.target_app or (front if isinstance(front, str) else None)
-            intent = instant.match(
-                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
-            )
-            if intent is not None:
+            if steps := self.quick_steps(text, self.input_app()):  # shortcuts depend on the app
                 if early is not None:
                     return None  # runs at once, without a model: only after the release
-                return self.start_instant(text, intent, mode, decider, user=user, heard=heard)
+                return self.start_instant(text, steps, mode, decider, user=user, heard=heard)
         self.require_key(provider or self.cfg.provider)
         # "Open Teams and ...": the first step needs no model (Brain.first_line).
         first = None
@@ -1494,11 +1531,14 @@ class Session:
         if hint := self.journal.hint(text, self.clock.now()):
             b.hints.append(hint)
             b.private_hints.append(hint)  # like the memory: in the prompt, never in the run log
-        extra = []  # private hints for the planner, also after a replay hands off
+        extra = goes_on  # private hints for the planner, also after a replay hands off
+        b.hints.extend(goes_on)
+        b.private_hints.extend(goes_on)
         if taught is not None:
-            extra.append(taught_hint(saved))
-            b.hints.extend(extra)
-            b.private_hints.extend(extra)
+            hint = taught_hint(saved)
+            extra.append(hint)
+            b.hints.append(hint)
+            b.private_hints.append(hint)
             with suppress(StoreError, OSError):
                 self.routine_book().record_run(saved.name)
         if first is not None:
@@ -1727,6 +1767,11 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             if getattr(b, "teaching", None) is not None:
                 self.last_lesson = b.teaching.lesson(result.status)
+            if result.status == "asked" and t.id in self.user_tasks:
+                self.asked = (t.id, result.summary, self.clock.now())
+                self.asking.add(t.id)
+            elif result.status in ("max_turns", "timeout", "unverified", "error"):
+                self.pause(t, b)
             if result.status in ("done", "asked"):
                 self.tasks.note(result.summary or result.status, t.id)
                 if getattr(b, "recording", None) is not None:
@@ -1740,6 +1785,7 @@ class Session:
                 await self.emit("error", code=result.status, message=message)
         except TimeoutError:
             message = plain.TOO_LONG
+            self.pause(t, b)
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
@@ -1757,6 +1803,7 @@ class Session:
             await self.task_crashed(t, exc)
         self.tasks.done(t.id)
         self.current = None
+        self.job_ended(t)
         await self.publish_tasks(t.id, candidate)
         await self.label("Listening")
 
@@ -1777,22 +1824,76 @@ class Session:
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
         "mode_unavailable": "that mode is not available",
-        "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
+        "action_app_missing": "no app by that name",
+        "not_in_front": "it did not come to the front",
+        "guide_mode": "Show me only shows, it never acts. Pick Do it in Settings",
     }
 
-    def start_instant(self, text, intent, mode=None, decider=None, user=False, heard=False):
-        """Run an instant command as a task of its own (src/workforme/instant.py)."""
+    def start_instant(self, text, steps, mode=None, decider=None, user=False, heard=False):
+        """Run a simple job as a task of its own, without a model (src/workforme/quick.py)."""
         self.last_lesson = None
         self.mode = mode or self.mode
         t = self.tasks.add(text, activate=True)
         if user:
             self.user_tasks.add(t.id)
         if self.telemetry:
-            self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
+            self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=steps[0].what)
         self.stopped.discard(t.id)
         self.current = t.id
-        self.job = asyncio.create_task(self.run_instant(t, intent, decider, heard))
+        self.job = asyncio.create_task(self.run_instant(t, steps, decider, heard))
         return self.describe(t)
+
+    def input_app(self):
+        """The app input goes to: the target, else the one the client reports
+        in front (None when it does not say)."""
+        front = self.state.get("frontmost_app")
+        return self.target_app or (front if isinstance(front, str) else None)
+
+    def job_just_ended(self, seconds):
+        """The title of a job that ended in the last `seconds`, else None."""
+        return self.ended[0] if self.ended and self.clock.now() - self.ended[1] <= seconds else None
+
+    def job_ended(self, t):
+        self.ended = (t.title, self.clock.now())
+
+    def paused_now(self):
+        p = self.paused
+        return p if p is not None and self.clock.now() - p.t <= PAUSED_S else None
+
+    def pause(self, t, b):
+        """Job `t` stops unfinished: "continue" goes on with it."""
+        if t is not None and t.id in self.user_tasks:
+            did = [line for line in getattr(b, "confirmed", ()) if line.endswith("(ok)")]
+            self.paused = Paused(t.title, tuple(did[-8:]), self.clock.now())
+
+    def asked_now(self):
+        """What the last job asked them, while an answer may still come."""
+        return self.asked[1] if self.asked and self.clock.now() - self.asked[2] <= ASKED_S else None
+
+    def knows(self, text):
+        """These words are for the app and need nobody's judgement."""
+        if is_resume(text) and self.paused_now() is not None:
+            return True
+        if self.private_capture:
+            return False
+        now = self.clock.now()
+        return bool(quick.steps(text, app=self.input_app(), past=self.past, platform=self.platform, now=now))
+
+    def quick_steps(self, text, app=None):
+        """What to do for a job so simple that no model is needed, else None."""
+        now = self.clock.now()
+        known = dict(last_scroll=self.last_scroll, now=now, platform=self.platform, app=app)
+        if not self.private_capture:  # that acts in one app only
+            if steps := quick.steps(text, past=self.past, **known):
+                return steps
+        intent = instant.match(text, **known)
+        if intent is None:
+            return None
+        if intent.kind == "open" and not SCHEME.match(intent.text):
+            return [quick.Step("open", intent.text)]
+        if intent.kind == "open" and not link_error(intent.text):
+            return [quick.Step("web", intent.text, url=intent.text)]
+        return [quick.Step("keys", intent=intent)]
 
     def pointer_px(self, frame):
         """The pointer sent with this request (push to talk), in `frame`
@@ -1801,56 +1902,53 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def run_instant(self, t, intent, decider=None, heard=False):
-        """The matched lines go through the same safety gate, mode checks and
-        client acknowledgements as a model's lines; no model is called.
+    async def run_instant(self, t, steps, decider=None, heard=False):
+        """The lines of each step go through the same safety gate, mode checks
+        and client acknowledgements as a model's lines; no model is called.
+        Only what acts at a place on the screen waits for a picture of it.
         heard: a spoken `open` that finds no such app goes to the planner:
-        the name was misheard ("open Jimin") or is a website ("open Gmail")."""
-        b = None
-        status = "stopped"
+        the name was misheard ("open Jimin") or is a website of its own."""
+        status, timings, did = "stopped", [], []
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
-                await self.fresh()
-                b = self.brain(decider=decider, model=NoModel())
-                if t.id in self.user_tasks:
-                    b.gate.own_job(t.title)
-                # Frames held by the app: the newest is from before the hold.
-                if (why := await b._wait_frames()) is not None:
-                    raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
-                frame = self.ring.newest() or await self.ring.wait_first()
-                if frame is None:
-                    raise instant.InstantError("No screen frame yet: Work For Me needs Screen Recording to act.")
-                lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 await self.publish_tasks()
-                await b.raw(lines)
-            failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
-            if heard and intent.kind == "open" and any(m.extra.get("error") == "open_not_found" for m in failed):
-                if (planner := self.planner_for(t, decider)) is not None:
-                    status = "planned"
-                    return await self.plan(planner, t)
-            self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
-            if failed or len(b.timings) < len(lines):
-                self.stopped.add(t.id)
-                why = (
-                    failed[0].extra.get("error")
-                    if failed and failed[0].extra.get("error")
-                    else (
-                        "guide_mode"
-                        if failed and b.cfg.guide
-                        else "blocked by the safety gate"
-                        if failed
-                        else "stopped"
-                    )
+                for step in steps:
+                    why = await self.instant_step(t, step, decider, timings)
+                    if step.kind == "sum" and why in NO_APP:
+                        why = ""  # no Calculator here: the answer is right without it
+                    if not why:
+                        did.append(step.did())
+                        self.past.did(step, self.clock.now())
+                        continue
+                    if why in NO_APP and (heard or len(steps) > 1):
+                        if (planner := self.planner_for(t, decider)) is not None:
+                            if did:
+                                planner.hints.append("Already done, do not do it again: " + "; ".join(did) + ".")
+                            status = "planned"
+                            return await self.plan(planner, t)
+                    self.stopped.add(t.id)
+                    why = self.INSTANT_ERRORS.get(why.split(":")[0]) or plain.refusal(why)
+                    message = f"“{t.title[:80]}” did not run: {why}"[:300]
+                    if step.kind == "sum":
+                        message = f"{step.sum.says}, but not in Calculator: {why}"[:300]
+                    elif did:
+                        message = f"I {did[-1][:80]}, then stopped: {why}"[:300]
+                    self.tasks.note(message, t.id)
+                    await self.emit("error", code="instant", message=message)
+                    break
+                else:
+                    status = "done"
+                    self.tasks.note("; ".join(did), t.id)
+                    if steps[-1].kind == "sum":
+                        await self.emit("say", text=steps[-1].sum.says)
+                self.remember(
+                    t, "; ".join(did) if status == "done" else f"not finished; did: {'; '.join(did) or 'nothing'}"
                 )
-                why = self.INSTANT_ERRORS.get(why.split(":")[0]) or plain.refusal(why)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
-            else:
-                status = "done"
         except AgentActing as exc:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
             await self.emit("error", code=acting_code(exc), message=str(exc))
-        except instant.InstantError as exc:
+        except (instant.InstantError, plain.NoPicture) as exc:
             self.stopped.add(t.id)
             self.tasks.note(str(exc), t.id)
             await self.emit("error", code="instant", message=str(exc))
@@ -1868,11 +1966,87 @@ class Session:
             await self.task_crashed(t, exc)
         finally:
             if self.telemetry:
-                self._log_instant(intent.kind, status, b.timings if b else ())
+                self._log_instant(steps[0].what, status, timings)
         self.tasks.done(t.id)
         self.current = None
+        self.job_ended(t)
         await self.publish_tasks()
         await self.label("Listening")
+
+    async def instant_step(self, t, step, decider, timings) -> str:
+        """Do one step and see that it happened: "" or why it did not."""
+        if step.kind == "open":
+            why = await self.instant_lines(t, [f"open {quote(step.name)}"], decider, timings)
+            if why in NO_APP and step.url:  # no such app here: its website
+                step = quick.Step("web", step.name, url=step.url, site=step.site)
+            else:
+                return why or await self.not_in_front(step)
+        if step.kind == "web":
+            lines = quick.web_lines(step, self.runs_actions(self.mode == "guide"))
+            if not lines:
+                return "open_invalid_url"
+            return await self.instant_lines(t, lines, decider, timings) or await self.not_in_front(step)
+        if step.kind == "sum" and self.mode == "guide":
+            return ""  # the answer is all there is to show
+        if step.kind == "sum":
+            front = self.state.get("frontmost_app")
+            if self.mode != "drive" or front != step.name:
+                why = await self.instant_lines(t, [f"open {quote(step.name)}"], decider, timings)
+                if why := why or await self.not_in_front(step):
+                    return why
+            # What an earlier sum left on the display goes first.
+            return await self.instant_lines(t, ["press escape", f"type {quote(step.sum.keys)}"], decider, timings)
+        intent = step.intent
+        # Held by the app: a password field may have the keyboard.
+        if (why := await self.brain(decider=decider, model=NoModel())._wait_frames()) is not None:
+            raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
+        if intent.kind in ("press", "type"):
+            lines = instant.plan(intent, 1, 1)
+        else:  # it lands at a place: the picture must be from now
+            await self.fresh()
+            frame = self.ring.newest() or await self.ring.wait_first()
+            if frame is None:
+                raise instant.InstantError("No screen frame yet: Work For Me needs Screen Recording to act.")
+            lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+        return await self.instant_lines(t, lines, decider, timings, ask=True)
+
+    async def instant_lines(self, t, lines, decider, timings, ask=False) -> str:
+        """Run the lines: "" or why one did not. ask=False: the lines are ours
+        (an app, a page, a sum), so the safety rules read them and no checker
+        is asked, which would take a second."""
+        b = self.brain(decider=decider, model=NoModel())
+        if t.id in self.user_tasks:
+            b.gate.own_job(t.title)
+            if not ask:
+                b.gate.decider = None
+        still = Frame(b"", 1280, 800, self.clock.now(), meta={"display": next(iter(self.displays), 0)})
+        await b.raw(lines, still)
+        timings.extend(b.timings)
+        failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
+        if not failed:
+            return "" if len(b.timings) == len(lines) else "stopped"
+        return failed[0].extra.get("error") or ("guide_mode" if b.cfg.guide else "blocked by the safety gate")
+
+    async def not_in_front(self, step) -> str:
+        """In front of the user, an app is open once it is the one in front:
+        "" or why it is not. Behind other windows nothing comes forward."""
+        if self.mode != "drive" or self.target_app or self.opened_app:
+            return ""
+        end = time.monotonic() + IN_FRONT_S
+        while "frontmost_app" in self.state:
+            front = self.state.get("frontmost_app")
+            if isinstance(front, str) and (
+                instant.is_browser(front)
+                if step.kind == "web"
+                # Finder stands for any folder (same_app), but the app says so
+                # itself when it opened one.
+                else same_app(step.name, front) and ("finder" in step.name.lower() or front.lower() != "finder")
+            ):
+                return ""
+            if time.monotonic() >= end:
+                return "not_in_front"
+            await asyncio.sleep(0.05)
+        return ""  # this app does not say what is in front
 
     def planner_for(self, t, decider=None):
         """The planner for a spoken job an instant command could not do, or
@@ -2201,6 +2375,9 @@ class Session:
 
     async def stop(self, notify=True):
         self.stopping = True
+        if self.current and self.planning is not None:
+            self.pause(self.tasks.active(), self.planning)
+            self.ended = (self.paused.title, self.clock.now()) if self.paused else self.ended
         try:
             cancelled = []
             tools = []

@@ -9,6 +9,11 @@ from ..types import Frame
 from .base import Answer, Question
 
 
+# Without an answer of its own it neither ends a job early nor doubts a `done`
+# (brain/loop.py early_done_threshold and done_threshold).
+UNSURE = {"step_done": 0.75}
+
+
 class FakeDecider:
     name = "fake"
 
@@ -29,7 +34,7 @@ class FakeDecider:
             v = self.answers.get(q.name)
             a = Answer(q.name, q.kind, backend=self.name)
             if q.kind == "predicate":
-                a.probability = 0.5 if v is None else float(v)
+                a.probability = UNSURE.get(q.name, 0.5) if v is None else float(v)
             elif q.kind == "choice":
                 a.choice = v if v is not None else (q.options or [None])[0]
             else:

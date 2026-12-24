@@ -83,12 +83,12 @@ class Mic:
 
 @pytest.fixture
 def setup(monkeypatch):
-    def make(*lines, script=('done "ok"\n',), addressed=0.9, risk=0):
+    def make(*lines, script=('done "ok"\n',), addressed=0.9, risk=0, step_done=1.0):
         stt = Says(*lines)
         monkeypatch.setattr(listening, "make_stt", lambda *a, **kw: stt)
         planner = FakeProvider(script=list(script))
         monkeypatch.setattr("workforme.server.session.get_provider", lambda *_: planner)
-        decider = FakeDecider({"risk": risk, "step_done": 1.0, "addressed_to_agent": addressed})
+        decider = FakeDecider({"risk": risk, "step_done": step_done, "addressed_to_agent": addressed})
         monkeypatch.setattr("workforme.decide.fake.create", lambda *_: decider)
         monkeypatch.setattr(dispatch, "SCRIPTED_VENDORS", set())
         as_brain_host(monkeypatch, "macos")
@@ -567,5 +567,121 @@ def test_a_misheard_app_name_goes_to_the_planner(setup):
                         seen.append(e)
             assert "error" not in kinds(seen)
             assert HEARD in briefs[-1].hints and NO_SUCH_APP in briefs[-1].hints
+
+    asyncio.run(run())
+
+
+# ------------------------------------------------ one conversation
+def test_words_it_takes_for_talk_are_named_not_dropped_in_silence(setup):
+    setup("Dinner at eight then.", addressed=0.05)
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await mic.say()
+            await until(ws, "listen.state", ignored="Dinner at eight then.")
+            assert "task.updated" not in kinds(await events(ws, 0.2))
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("said", ["That was for you.", "Yes.", "Do it."])
+def test_what_was_ignored_is_done_when_they_say_it_was_meant(setup, said):
+    setup("Dinner at eight then.", said, addressed=0.05)
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await mic.say()
+            await until(ws, "listen.state", ignored="Dinner at eight then.")
+            await mic.say()
+            await until(ws, "task.updated", title="Dinner at eight then.", state="done")
+
+    asyncio.run(run())
+
+
+def test_a_sum_needs_nobodys_judgement(setup):
+    """The user said "100 plus 100" with the switch on and nothing happened:
+    the checker took it for talk."""
+    _, planner = setup("One hundred plus one hundred.", addressed=0.0)
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await mic.say()
+            for _ in range(3):
+                await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            assert (await until(ws, "say"))["text"] == "100 + 100 = 200"
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    assert planner.calls == []
+
+
+def test_the_checker_knows_what_was_going_on(setup):
+    """Right after a job a follow-up counts, and the checker is told of it."""
+    setup("Read the chat.", "The other one as well.", addressed=0.2)
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await send(ws, "client.state", held=[], frontmost_app="Slack")
+            await mic.say()
+            await until(ws, "task.updated", title="Read the chat.", state="done")
+            await mic.say()
+            await until(ws, "task.updated", title="The other one as well.", state="done")
+            asked = [c["text"] for c in s.checker().calls if "addressed_to_agent" in c["questions"]]
+            assert len(asked) == 1 and asked[0].startswith("The other one as well.\n")
+            assert "Read the chat." in asked[0] and "Slack" in asked[0]
+
+    asyncio.run(run())
+
+
+def test_an_answer_to_what_a_job_asked_goes_on_with_it(setup):
+    _, planner = setup(
+        "Write to John.", "The one from work.", script=['say "Which John?"\n', 'done "wrote it"\n'], addressed=0.0
+    )
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await mic.say()
+            asked = await until(ws, "task.updated", title="Write to John.", state="done")
+            assert asked["asks"] is True and asked["notes"] == ["Which John?"]
+            await mic.say()
+            told = await until(ws, "task.updated", title="The one from work.", state="done")
+            assert "asks" not in told
+
+    asyncio.run(run())
+    assert "You ended the last job by asking the user 'Which John?'" in str(planner.calls[-1]["messages"][-1].content)
+
+
+@pytest.mark.parametrize("said", ["Continue.", "Go on.", "Try again."])
+def test_continue_goes_on_with_the_job_that_was_stopped(setup, said):
+    script = ["click 4 6\n", "click 8 9\n", 'click 10 9\ndone "ok"\n']
+    _, planner = setup("Read the chat.", said, script=script, addressed=0.0, step_done=0.75)
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await mic.say()
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "computer.commands")
+            await send(ws, "computer.input.nack", scope="user-input", cmd_ids=[], released=[])
+            await until(ws, "task.updated", title="Read the chat.", state="stopped")
+            await new_picture(ws)
+            await mic.say()
+            await until(ws, "task.updated", title="Read the chat.", state="active")
+            last = (await until(ws, "computer.commands"))["cmds"][0]
+            await ws.send(frame(seq=19, color="red"))
+            await ack(ws, last)
+            await until(ws, "task.updated", title="Read the chat.", state="done")
+
+    asyncio.run(run())
+    brief = str(planner.calls[-1]["messages"][-1].content)
+    assert "now says to continue" in brief and "click 4 6 (ok)" in brief
+
+
+def test_continue_with_nothing_stopped_is_a_job_like_any_other(setup):
+    setup("Continue.", addressed=0.9)
+
+    async def run():
+        async with switched_on() as (ws, s, mic):
+            await mic.say()
+            await until(ws, "task.updated", title="Continue.", state="done")
 
     asyncio.run(run())

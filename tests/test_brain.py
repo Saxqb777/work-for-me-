@@ -11,6 +11,7 @@ from workforme.decide.fake import FakeDecider
 from workforme.providers.fake import FakeProvider
 from workforme.safety.gate import SafetyGate
 from workforme.safety.killswitch import KillSwitch
+from brain_host import as_brain_host
 from workforme.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
@@ -191,7 +192,7 @@ def test_early_step_done_ends_task_before_the_next_turn_acts():
     brain.cfg.dry_run = False
     result = asyncio.run(brain.run("t"))
     assert result.status == "done" and result.verified_p == 0.9 and result.turns == 1
-    assert "step_done" in result.summary
+    assert result.summary == "Done"  # shown to the user
     # The second turn streamed (overlapped) but its click was held, then dropped.
     assert len(provider.calls) == 2
     assert len(clicks(backend)) == 1
@@ -200,7 +201,7 @@ def test_early_step_done_ends_task_before_the_next_turn_acts():
 
 def test_early_step_done_below_threshold_lets_the_turn_act():
     scripts = ["click 10 10\n", 'click 20 20\ndone "x"\n']
-    decider = FakeDecider({"risk": 0, "step_done": 0.6}, delay_s=0.05)
+    decider = FakeDecider({"risk": 0, "step_done": 0.75}, delay_s=0.05)
     brain, provider, backend, _ = make(scripts, decider=decider, app_response_timeout_s=0.05)
     brain.cfg.dry_run = False
     _screen_moves_after_each_action(brain)  # a click that changes nothing is not done (public #624)
@@ -516,3 +517,44 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("submit the form"))
     assert result.status == "done" and result.turns == 1 and len(provider.calls) == 1
+
+
+# ------------------------------------------------ a tick means it happened
+def _judged(p, script, **cfg):
+    decider = FakeDecider({"risk": 0, "step_done": p})
+    brain, provider, _, _ = make(script, decider=decider, app_response_timeout_s=0.05, **cfg)
+    brain.cfg.dry_run = False
+    _screen_moves_after_each_action(brain)
+    return brain, provider, decider
+
+
+def test_done_without_a_step_needs_plain_proof():
+    """The user asked for a search; the model opened nothing, wrote done, and
+    the checker was half sure. That was a tick."""
+    brain, provider, _ = _judged(0.75, ['done "searched for cats"\n'], max_turns=20)
+    result = asyncio.run(brain.run("search for cats in Chrome"))
+    assert result.status == "unverified" and len(provider.calls) == 3
+    assert "You have not done anything yet" in provider.calls[1]["messages"][-1].content
+    brain, _, _ = _judged(0.95, ['done "it is open already"\n'])
+    assert asyncio.run(brain.run("open Chrome")).status == "done"
+
+
+def test_a_coin_toss_is_not_done():
+    brain, _, _ = _judged(0.6, ['click 10 10\ndone "x"\n'], max_turns=2)
+    assert asyncio.run(brain.run("t")).status == "unverified"
+
+
+def test_the_checker_judges_the_task_and_what_ran_not_the_claim():
+    brain, _, decider = _judged(1.0, ['click 10 10\nsay "Found it"\ndone "searched for cats"\n'])
+    assert asyncio.run(brain.run("search for dogs")).status == "done"
+    text = next(c["text"] for c in decider.calls if "step_done" in c["questions"])
+    assert "Task: search for dogs\nExpected effect: everything the task asks for is complete." in text
+    assert "Steps that ran, oldest first: click 10 10." in text and "Found it" in text
+    assert "claims, and may be wrong: 'searched for cats'" in text
+
+
+def test_only_refused_shortcuts_end_the_job(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    brain, provider, _ = _judged(0.0, ["press cmd+space\n"], background=True, platform="macos", max_turns=20)
+    result = asyncio.run(brain.run("find the file"))
+    assert result.status == "stuck" and len(provider.calls) == 4

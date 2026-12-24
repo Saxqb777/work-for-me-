@@ -33,6 +33,11 @@ from PIL import Image
 from workforme.commands import GUIDE_VERBS, MUTATING, Command, grid_to_frame, parse_line
 
 
+def sees_it(monkeypatch):
+    """The checker is sure that the job is done, also when no step ran."""
+    monkeypatch.setattr("workforme.server.session.get_decider", lambda *_: FakeDecider({"step_done": 1.0}))
+
+
 def planner(monkeypatch, turns, seen):
     """A planner that writes turns[i] on its i-th turn and records what it was sent."""
 
@@ -60,7 +65,7 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
     async def run():
         async with client("background", platform="macos") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            await send(ws, "input.text.append", text="search for kites in Safari")
+            await send(ws, "input.text.append", text="find the kites page in the open Safari window")
             first = (await until(ws, "computer.commands"))["cmds"][0]
             assert first["line"] == "press cmd+l" and first["mode"] == "background"
             await refuse(ws, first, "no_target_app")
@@ -89,6 +94,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     # front (clients/core/tests/session_fake.rs checks which lines). Nothing was
     # posted; the brain routes on the error, not the line, so the planner is
     # told why on its next turn and the task goes on.
+    sees_it(monkeypatch)
     as_brain_host(monkeypatch, "windows")
     seen = []
     planner(monkeypatch, [["click 10 10"], ['done "typed"']], seen)
@@ -157,7 +163,7 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
         async with client("background", platform="macos") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
             s.cfg.max_turns = 10
-            await send(ws, "input.text.append", text="search for kites in Safari")
+            await send(ws, "input.text.append", text="find the kites page in the open Safari window")
             for _ in range(MAX_RECOVERIES + 1):
                 c = (await until(ws, "computer.commands"))["cmds"][0]
                 await refuse(ws, c, "no_target_app")
@@ -184,7 +190,7 @@ def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
     async def run():
         async with client(mode, platform="macos", drive_consent=True) as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            await send(ws, "input.text.append", text="search for kites in Safari")
+            await send(ws, "input.text.append", text="find the kites page in the open Safari window")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             await refuse(ws, c, error)
             await until(ws, "task.updated", state="stopped")
@@ -231,6 +237,7 @@ def test_a_follow_up_task_sees_what_was_asked_and_done_before(monkeypatch):
     """Demo parity: "Write me a haiku about that game" after a game task, or
     "make the title bigger" after writing it, needs the earlier requests.
     Only while Memory is on; fenced, labelled untrusted, never in the run log."""
+    sees_it(monkeypatch)
     as_brain_host(monkeypatch, "macos")
     seen = []
     planner(
@@ -265,6 +272,7 @@ def test_a_follow_up_task_sees_what_was_asked_and_done_before(monkeypatch):
 
 
 def test_earlier_tasks_are_kept_only_while_memory_is_on(monkeypatch):
+    sees_it(monkeypatch)
     as_brain_host(monkeypatch, "macos")
     seen = []
     planner(monkeypatch, [['done "ok"']], seen)
@@ -288,6 +296,7 @@ def test_earlier_tasks_are_kept_only_while_memory_is_on(monkeypatch):
 
 
 def test_earlier_tasks_expire_and_do_not_cross_a_mode_change(monkeypatch):
+    sees_it(monkeypatch)
     as_brain_host(monkeypatch, "macos")
     seen = []
     planner(monkeypatch, [['done "ok"']], seen)
@@ -311,6 +320,7 @@ def test_earlier_tasks_expire_and_do_not_cross_a_mode_change(monkeypatch):
 
 
 def test_only_tasks_the_user_started_are_called_the_users(monkeypatch):
+    sees_it(monkeypatch)
     as_brain_host(monkeypatch, "macos")
     seen = []
     planner(monkeypatch, [['done "ok"']], seen)

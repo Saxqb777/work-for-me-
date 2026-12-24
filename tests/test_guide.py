@@ -331,13 +331,13 @@ def test_instant_commands_are_refused_in_guide(target):
 
     async def run():
         async with client(mode="guide", target=target) as (ws, s):
-            for text, verb in (("scroll down", "scroll"), ("open Safari", "open")):
+            for text in ("scroll down", "open Safari"):
                 await send(ws, "input.text.append", text=text)
                 err = await until(ws, "error", code="instant")  # fails on any computer.commands first
-                assert "Guide mode never acts" in err["message"], err
+                assert "it never acts" in err["message"], err
                 await asyncio.wait_for(s.job, 2)
                 note = s.tasks.notes(s.tasks.list()[-1].id)[-1]
-                assert verb in note and "refused: guide mode never acts" in note, note
+                assert note == err["message"], note
             assert not s.acted and s.last_scroll is None
 
     asyncio.run(run())

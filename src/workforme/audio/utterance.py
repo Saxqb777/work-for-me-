@@ -13,6 +13,10 @@
   is_wait(text)             True for "wait", "hold on": stops a running job
   yes_or_no(text)           the answer to an open question, and what was said
                             after it ("no, send it to Bob")
+  is_resume(text)           True for "continue", "go on", "try again": the job
+                            that stopped goes on
+  is_meant(text)            True for "that was for you": what was just taken
+                            for talk is done after all
   is_filler(text)           True for sounds and small talk that ask for nothing
                             ("um", "okay", "thank you")
   is_request(text)          True when the words clearly ask for something to be
@@ -231,6 +235,31 @@ def is_wait(text: str) -> bool:
     return _bare(text) in _WAIT_WORDS
 
 
+_RESUME_WORDS = {
+    _norm(w)
+    for w in (
+        "continue|continue it|continue that|continue the job|continue from there|you can continue|go on|go on then|"
+        "carry on|keep going|keep at it|resume|resume it|resume that|proceed|finish it|finish that|finish the job|"
+        "pick up where you left off|continue where you left off|try again|try that again|try it again|retry|"
+        # French, Spanish, Portuguese, German, Italian, Arabic, Hindi, Russian
+        "continue s'il te plaît|continuez|reprends|réessaie|sigue|continúa|inténtalo de nuevo|continua|tenta de novo|"
+        "weiter|mach weiter|versuch es noch mal|riprova|كمل|أكمل|استمر|जारी रखो|продолжай|продолжи"
+    ).split("|")
+}
+_MEANT = re.compile(
+    r"^(?:yes |no )?(?:(?:that|this|it) (?:was|is) (?:for|to) you|i (?:was|am) (?:talking|speaking) to you|"
+    r"i'm (?:talking|speaking) to you|i meant you|i mean you|i said (?:it|that) to you|you do it|do it|do that)$"
+)
+
+
+def is_resume(text: str) -> bool:
+    return _bare(text) in _RESUME_WORDS
+
+
+def is_meant(text: str) -> bool:
+    return bool(_MEANT.match(_bare(text)))
+
+
 _FILLER = re.compile(
     r"^(?:(?:um+|uh+|erm*|hm+|mm+|mhm+|mm-hmm|mm hmm|uh-huh|uh huh|ah+|oh+|eh|huh|wow|whoa|oops|haha|ha|"
     r"yes|yeah|yep|yup|no|nope|nah|ok|okay|alright|all right|right|well|so|like|and|but|the|a|i|you|it|"
@@ -266,6 +295,21 @@ _DO = frozenset(
     "screenshot capture crop convert remember forget repeat continue finish use teach watch".split()
 )
 _NAMED = re.compile(r"\b(?:work for me|workforme)\b")
+
+
+_QUESTION = re.compile(
+    r"^(?:what|what's|whats|who|who's|when|where|where's|why|how|which|whose|is|are|was|were|do|does|did|can|could|"
+    r"will|would|should|has|have)\b.*\s"
+)
+
+
+def is_question(text: str) -> bool:
+    """It asks something. Whom, only the checker can say."""
+    s = _norm(clean_transcript(text))
+    return bool(_QUESTION.match(s[_JOINING.match(s).end() :]))
+
+
+_JOINING = re.compile(r"^(?:(?:hey|ok|okay|alright|now|then|and|so|bro|dude)\s+)*")
 
 
 def asks_until(text: str) -> int:

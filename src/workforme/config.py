@@ -176,11 +176,14 @@ def check_base_url(vendor: str, url: str) -> None:
         )
 
 
-# Turn limits when the user has not set max_turns. Drive tasks often need
-# more than six turns: 4 of 14 real Drive runs stopped at 6 before finishing.
-# The repeat detector and Esc twice still stop a run that goes nowhere.
+# Turn limits when the user has not set max_turns. A job done on the real
+# screen looks, acts and looks again, so an everyday one ("find the invoice
+# from Etisalat") easily takes a dozen turns. The repeat detector, the time
+# limit, the daily cap and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
-DRIVE_MAX_TURNS = 10
+ACTING_MAX_TURNS = 20
+ACTING_MAX_SECONDS = 300.0
+ACTING_MODES = ("background", "drive")
 # A chain ("open Teams, download this, open Claude and give it to that chat")
 # needs a turn or two for each step, and may wait for the user's OK: more
 # turns, more time (brain/route.py reads the request).
@@ -208,8 +211,8 @@ class Config:
     exclude_bundle_ids: list[str] = field(default_factory=list)
 
     # brain
-    # 0: the mode's default, DRIVE_MAX_TURNS in Drive (and a live terminal
-    # run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
+    # 0: the mode's default, ACTING_MAX_TURNS when it acts (also a live
+    # terminal run), DEFAULT_MAX_TURNS otherwise. Any other value, from the config
     # file, WORKFORME_MAX_TURNS or --max-turns, is used in every mode.
     max_turns: int = 0
     max_seconds: float = 120.0
@@ -372,23 +375,24 @@ class Config:
 
     def turns_for(self, mode: str) -> int:
         """The turn limit for a run in `mode` (dry-run, background, drive,
-        guide). The user's own max_turns wins; otherwise Drive gets more
-        turns than the other modes."""
+        guide). The user's own max_turns wins; otherwise the modes that act
+        get more turns than the others."""
         if self.max_turns > 0:
             return self.max_turns
-        return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+        return ACTING_MAX_TURNS if mode in ACTING_MODES else DEFAULT_MAX_TURNS
 
     def limits_for(self, mode: str, request: str) -> tuple[int, float]:
-        """(turns, seconds) for one job. A chain that acts gets more of each,
-        unless the user set max_turns or max_seconds themselves."""
+        """(turns, seconds) for one job. One that acts gets more of each, a
+        chain the most, unless the user set max_turns or max_seconds."""
         from .brain.route import is_chain
 
         turns, seconds = self.turns_for(mode), self.max_seconds
-        if mode in ("background", "drive") and is_chain(request):
-            if self.max_turns <= 0:
+        if mode in ACTING_MODES:
+            chain = is_chain(request)
+            if self.max_turns <= 0 and chain:
                 turns = CHAIN_MAX_TURNS
             if seconds == Config.max_seconds:
-                seconds = CHAIN_MAX_SECONDS
+                seconds = CHAIN_MAX_SECONDS if chain else ACTING_MAX_SECONDS
         return turns, seconds
 
     def public_dict(self) -> dict[str, Any]:

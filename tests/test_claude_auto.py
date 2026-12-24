@@ -10,7 +10,7 @@ import pytest
 
 from workforme.brain.route import is_chain
 from workforme.cli import CLAUDE_DECIDER, serve_notes
-from workforme.config import CHAIN_MAX_SECONDS, CHAIN_MAX_TURNS, Config
+from workforme.config import ACTING_MAX_SECONDS, CHAIN_MAX_SECONDS, CHAIN_MAX_TURNS, Config
 from workforme.decide import get_decider
 from workforme.decide.base import risk, step_done
 from workforme.decide.fake import FakeDecider
@@ -69,7 +69,7 @@ def test_a_chain_that_acts_gets_more_turns_and_time():
     cfg = Config()
     for mode in ("background", "drive"):
         assert cfg.limits_for(mode, chain) == (CHAIN_MAX_TURNS, CHAIN_MAX_SECONDS)
-        assert cfg.limits_for(mode, small) == (cfg.turns_for(mode), 120.0)
+        assert cfg.limits_for(mode, small) == (cfg.turns_for(mode), ACTING_MAX_SECONDS)
     for mode in ("dry-run", "guide"):
         assert cfg.limits_for(mode, chain) == (cfg.turns_for(mode), 120.0)
     # The user's own limits win.

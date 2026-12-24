@@ -16,7 +16,11 @@ What a thing said does, first match wins:
   otherwise                  a new job
 
 Words that do not start like a request ("dinner at eight then") are put to the
-checker first, which reads text only; when it cannot say, they are a job.
+checker first, with what the app just did, since "and the other one" means
+something then; when it cannot say, they are a job. Words it takes for talk are
+named on the bar (listen.state ignored), never dropped in silence, and "that
+was for you" does them after all. An answer to what a job asked, and a simple
+job (quick.py: "100 plus 100"), need no checker.
 
 While they speak, their words go to the app as they are recognized
 (listen.state words), and no time is lost: the connection to the model opens
@@ -37,7 +41,17 @@ from contextlib import suppress
 from ..audio.endpoint import open_ended
 from ..audio.local_speech import LocalSpeechError
 from ..audio.stt import make_stt, voice_stays_local
-from ..audio.utterance import clean_transcript, is_filler, is_request, is_sleep, is_stop, is_wait, yes_or_no
+from ..audio.utterance import (
+    clean_transcript,
+    is_filler,
+    is_meant,
+    is_question,
+    is_request,
+    is_sleep,
+    is_stop,
+    is_wait,
+    yes_or_no,
+)
 from ..audio.voice import VoicePipeline
 from ..config import split_spec
 from ..decide import base as dq
@@ -51,6 +65,11 @@ REST_S = 2.5
 # How long the checker gets to say whether words were meant for the app.
 CHECK_S = 3.0
 NOT_FOR_US = 0.35
+# Asked something, or right after a job: people go on talking to it.
+NOT_FOR_US_NOW = 0.15
+GOES_ON_S = 60.0
+# How long "that was for you" may mean the words just ignored.
+MEANT_S = 45.0
 # While they speak: how often their words so far are shown at most, and the
 # share of the time that may take (a slow computer shows them less often).
 WORDS_EVERY_S = 0.6
@@ -87,6 +106,7 @@ class Listening:
         self._ahead = 0  # pauses planned ahead in what is being said
         self._asked: tuple[str, asyncio.Task] | None = None  # the checker, asked during a pause
         self._shown = ""  # the words the app shows now
+        self._ignored: tuple[str, float] | None = None  # taken for talk, and when
         self._tells: set[asyncio.Task] = set()
 
     # ----------------------------------------------------------- the switch
@@ -161,7 +181,7 @@ class Listening:
         for t in (self._part_timer, self._follow):
             if t is not None and t is not asyncio.current_task():
                 t.cancel()
-        self._part_timer = self._follow = self._told = None
+        self._part_timer = self._follow = self._told = self._ignored = None
         self._next.clear()
         self._forget_ahead()
 
@@ -252,8 +272,8 @@ class Listening:
         if is_sleep(text) or is_stop(text) or is_wait(text) or is_filler(text) or self._question() is not None:
             return
         text = self._joined(text)
-        if open_ended(text):
-            return
+        if open_ended(text) or s.knows(text):
+            return  # not over yet, or done in no time once it is
         plan, dropped = s.early_plan, None
         if plan is not None and plan.text != text:
             dropped = plan.job
@@ -312,6 +332,10 @@ class Listening:
             if not yes and is_request(rest):
                 self._later(rest)
             return
+        ignored, self._ignored = self._ignored, None
+        if ignored is not None and s.clock.now() - ignored[1] <= MEANT_S:
+            if is_meant(text) or yes_or_no(text) == (True, ""):
+                return await self._act(ignored[0], sure=True)
         text, self._part = self._joined(text), ""
         if open_ended(text):
             self._part = text  # _speech starts the wait once this is dealt with
@@ -322,18 +346,23 @@ class Listening:
         """The question on the user's screen now, if one is."""
         return next((k for k in self.s.confirms if k in self.s.pending), None)
 
-    async def _act(self, text: str) -> None:
-        if is_filler(text):
+    async def _act(self, text: str, sure: bool = False) -> None:
+        s = self.s
+        answers = s.asked_now() is not None  # a job ended with a question to them
+        if is_filler(text) and not (answers and yes_or_no(text) is not None):
             return
-        unsure = not is_request(text)
+        unsure = not (sure or answers or is_request(text) or s.knows(text))
         if unsure:
             p = await self._meant_for_us(text)
-            if p is not None and p < NOT_FOR_US:
+            now = s.job_just_ended(GOES_ON_S) or s.turn_busy() or is_question(text)
+            if p is not None and p < (NOT_FOR_US_NOW if now else NOT_FOR_US):
+                if self.on:
+                    self._ignored = text, s.clock.now()
+                    await self.tell(ignored=text)
                 return
             unsure = p is None or p < 0.7
         if not self.on:
             return  # switched off while it was checked
-        s = self.s
         await self.tell(heard=text)
         if s.early_plan is not None:
             s.request_pointer = s.pointer_now()
@@ -390,12 +419,30 @@ class Listening:
     async def _ask_checker(self, text: str) -> float | None:
         try:
             async with asyncio.timeout(CHECK_S):
-                answers = await self.s.checker().decide([dq.addressed_to_agent()], text=text)
+                answers = await self.s.checker().decide([dq.addressed_to_agent()], text=self._in_context(text))
         except Exception:
             return None
         if not answers or answers[0].backend == "local":
             return None  # word rules only: they cannot tell
         return answers[0].probability
+
+    def _in_context(self, text: str) -> str:
+        """The words with what was going on, for the checker."""
+        s = self.s
+        about = []
+        if s.turn_busy() and (t := s.tasks.active()) is not None:
+            about.append(f"The assistant is doing this for them now: {t.title[:200]!r}.")
+        elif (last := s.job_just_ended(GOES_ON_S)) is not None:
+            about.append(f"The assistant finished this for them a moment ago: {last[:200]!r}.")
+        if app := s.input_app():
+            about.append(f"The app in front of them: {app[:60]}.")
+        if not about:
+            return text
+        return (
+            f"{text}\n\n(What was going on, not part of the transcript: {' '.join(about)} The user switched the "
+            "assistant on to talk to it, so a short follow-up, a sum, or a question about their work or their "
+            "computer is for it.)"
+        )
 
     async def close(self) -> None:
         with suppress(Exception):

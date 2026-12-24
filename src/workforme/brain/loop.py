@@ -142,6 +142,11 @@ def sends_keys(cmd: Command) -> bool:
 # screen, a failed step, a done the check did not confirm, no usable reply)
 # move the job up to the next larger model.
 TROUBLE_LIMIT = 2
+# A job the model keeps calling done while the screen does not show it ends as
+# "may be done": more turns of the same would only cost time and money.
+DONE_TRIES = 3
+REFUSED_TURNS = 4
+NO_OPINION = 0.5  # what a checker that cannot judge a screen answers
 
 
 @dataclass
@@ -153,7 +158,11 @@ class BrainConfig:
     app_response_timeout_s: float = 1.5
     dry_run: bool = True
     verify_done: bool = True
-    done_threshold: float = 0.5  # step_done below this: keep going, or report unverified
+    # step_done below this: keep going, or report unverified. A tick must mean
+    # that it happened, so a coin toss is not enough; a job that claims to be
+    # done without a single step needs plain proof on the screen.
+    done_threshold: float = 0.7
+    untouched_threshold: float = 0.85
     # After a turn that acted but did not say done, ask step_done about the
     # whole task while the next planner turn starts; at or above this the task
     # ends verified and that turn's commands never run. None disables it.
@@ -453,6 +462,9 @@ class Brain:
         self.ax_chain = ax_chain
         self.user_idle = user_idle
         self.confirmed: list[str] = []
+        self.ran: list[str] = []  # the lines that did something, for the check at the end
+        self._refused_streak = 0  # turns in a row with nothing but refused shortcuts
+        self._done_refused = 0  # times the model said done and the screen did not show it
         self.feedback: list[str] = []
         self.transcript: list[str] = []
         # What the user said while the job runs (`tell`), not yet seen by the model.
@@ -1630,6 +1642,8 @@ class Brain:
         if verdict.action == "confirm":
             status += ", would ask user" if self.cfg.dry_run else ""
         self.confirmed.append(f"{cmd.as_written} ({status})")
+        if res.error is None and cmd.verb in MUTATING:
+            self.ran.append(cmd.as_written)
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])
@@ -2120,7 +2134,15 @@ class Brain:
         progress, not stuck."""
         acts = self._turn_actions
         if not acts:
-            return False  # a turn without actions (say, wait) neither repeats nor resets
+            # Without actions (say, wait) a turn neither repeats nor resets,
+            # but one shortcut after another that is not allowed goes nowhere.
+            self._refused_streak = self._refused_streak + 1 if self._refused_turn else 0
+            if self._refused_streak < REFUSED_TURNS:
+                return False
+            result.status = "stuck"
+            result.error = f"{self._refused_streak} turns in a row were only shortcuts that are not allowed here"
+            return True
+        self._refused_streak = 0
         # Counted, not timed: a changed frame pushed during the turn can carry
         # the same clock reading as the turn's start where the clock is coarse.
         moved = changes0 is not None and getattr(self.ring, "changes", changes0) > changes0
@@ -2335,6 +2357,32 @@ class Brain:
             return None
         return f'"{self._opened}" is not in front (the frontmost app is "{front}")'
 
+    def _claim(self, summary: str = "") -> str:
+        """What step_done judges: the whole task, not the model's own word for it."""
+        text = f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
+        steps = "; ".join(line[:120] for line in self.ran[-12:])
+        text += (
+            f"\nSteps that ran, oldest first: {steps}. The screen may no longer show the earlier ones; the last "
+            "must have had its effect."
+            if steps
+            else "\nNo step ran: the task is complete only if the screen already shows it, or it was a question."
+        )
+        if self.said:
+            text += f"\nThe assistant told the user: {' '.join(self.said[-3:])[:400]!r}"
+        if summary:
+            text += f"\nThe assistant claims, and may be wrong: {summary[:300]!r}"
+        return text
+
+    def _proof_needed(self) -> float:
+        """How sure step_done must be before `done` counts as done."""
+        if self.cfg.dry_run:
+            return NO_OPINION  # nothing changes on the screen, so it proves nothing
+        did = self.ran or self.said
+        blind = getattr(self.decider, "offline_risk", False)  # words only (decide/local.py)
+        if not (blind and did):
+            return self.cfg.done_threshold if did else self.cfg.untouched_threshold
+        return NO_OPINION
+
     async def _early_done(self) -> float | None:
         """step_done about the whole task on the settled frame."""
         if self._frames_held_now():
@@ -2346,8 +2394,7 @@ class Brain:
             return 0.0
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
-            + await self._app_state(frame),
+            text=self._claim() + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
@@ -2372,7 +2419,7 @@ class Brain:
             return None
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
+            text=self._claim(summary) + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
@@ -2525,7 +2572,7 @@ class Brain:
                     self._hold = None
                     self._log("early_done", turn=turn, p=p)
                     result.status, result.verified_p = "done", p
-                    result.summary = f"verified complete by step_done (p={p:.2f}) without another planner turn"
+                    result.summary = " ".join(self.said[-1:]) or "Done"
                     turn -= 1  # that planner turn was abandoned before it acted
                     break
                 self._hold.set()
@@ -2617,24 +2664,32 @@ class Brain:
                         else "model said done but step_done returned no verdict"
                     )
                     break
-                if p is not None and p < self.cfg.done_threshold:
+                enough = self._proof_needed()
+                if p is not None and p < enough:
                     self._went_wrong = True
+                    # Only a turn that did nothing but say done again counts: one
+                    # that also did a step is getting somewhere.
+                    self._done_refused = 0 if self._turn_actions else self._done_refused + 1
                     # Verification already waited for the screen. Count this
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
-                    if not self.cfg.dry_run and turn < self.cfg.max_turns:
-                        self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
+                    tries = self._done_refused < DONE_TRIES
+                    if not self.cfg.dry_run and turn < self.cfg.max_turns and tries:
+                        self.print(f"not done yet: step_done p={p:.2f} < {enough}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."
+                            + ("" if self.ran else " You have not done anything yet: do the task, then say done.")
                         )
                         self._done_summary = None
                         continue
                     why = "dry-run: the screen never changes" if self.cfg.dry_run else "no turns left"
+                    if not tries:
+                        why = f"said {self._done_refused} times"
                     result.status = "unverified"
                     result.summary = summary
                     result.error = (
-                        f"model said done but step_done p={p:.2f} < {self.cfg.done_threshold} "
+                        f"model said done but step_done p={p:.2f} < {enough} "
                         f"(the latest screenshot does not show the claimed effect; {why})"
                     )
                     break

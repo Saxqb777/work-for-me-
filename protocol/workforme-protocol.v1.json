@@ -517,9 +517,10 @@
         "title": {"type": "string"},
         "notes": {"oneOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]},
         "routine": {"$ref": "#/$defs/RoutinePlan", "description": "A candidate for the user to review and explicitly save, only on successful user tasks."},
-        "origin": {"enum": ["user", "model"], "description": "user: typed, spoken or re-activated in the app; model: added by the model, delegated by the Live model or started by an MCP client, or a memory or routine command the brain answered itself (remember, forget, save that as); re-activation keeps the origin. Memory keeps only user tasks."}
+        "origin": {"enum": ["user", "model"], "description": "user: typed, spoken or re-activated in the app; model: added by the model, delegated by the Live model or started by an MCP client, or a memory or routine command the brain answered itself (remember, forget, save that as); re-activation keeps the origin. Memory keeps only user tasks."},
+        "asks": {"type": "boolean", "description": "true: the job ended with a question to the user (its last note), so it is not done; what they say next answers it."}
       },
-      "examples": [{"task_id": 1, "state": "active", "title": "show me a dry run", "notes": [], "origin": "user"}]
+      "examples": [{"task_id": 1, "state": "active", "title": "show me a dry run", "notes": [], "origin": "user"}, {"task_id": 2, "state": "done", "title": "search in Chrome", "notes": ["What should I search for?"], "origin": "user", "asks": true}]
     },
     "ClockReport": {
       "x-events": ["clock.report"], "x-direction": "brain-to-client", "x-swift": "ClockReport",
@@ -573,16 +574,17 @@
     },
     "ListenState": {
       "x-events": ["listen.state"], "x-direction": "brain-to-client", "x-swift": "ListenState",
-      "description": "Whether the brain listens. on: false also comes unasked (the user said go to sleep, or listening cannot work: error says why); the client closes the microphone at once. heard: words just acted on (a job, an answer, or more for the running job). speaking: they started to talk (true), or what they said has been dealt with (false). words: what they have said so far, to show while they talk; it may still change and nothing is done with it. With speaking false it is half a sentence that waits for the rest.",
+      "description": "Whether the brain listens. on: false also comes unasked (the user said go to sleep, or listening cannot work: error says why); the client closes the microphone at once. heard: words just acted on (a job, an answer, or more for the running job). speaking: they started to talk (true), or what they said has been dealt with (false). words: what they have said so far, to show while they talk; it may still change and nothing is done with it. With speaking false it is half a sentence that waits for the rest. ignored: words taken for talk that was not meant for the app; nothing is done with them unless the user says they were.",
       "type": "object", "required": ["on"], "additionalProperties": false,
       "properties": {
         "on": {"type": "boolean"},
         "heard": {"type": "string"},
         "speaking": {"type": "boolean"},
         "words": {"type": "string"},
+        "ignored": {"type": "string"},
         "error": {"type": "string"}
       },
-      "examples": [{"on": true}, {"on": true, "heard": "Open Teams"}, {"on": true, "speaking": true}, {"on": true, "words": "Open Teams and down"}, {"on": false, "error": "Listening stopped"}]
+      "examples": [{"on": true}, {"on": true, "ignored": "dinner at eight then"}, {"on": true, "heard": "Open Teams"}, {"on": true, "speaking": true}, {"on": true, "words": "Open Teams and down"}, {"on": false, "error": "Listening stopped"}]
     },
     "LiveTranscript": {
       "x-events": ["live.transcript"], "x-direction": "brain-to-client", "x-swift": "LiveTranscript",

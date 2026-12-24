@@ -356,6 +356,7 @@ class WireSink(Executor):
             # A stop or interrupt landed while the label went out: post nothing.
             return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
         s.sent_cmd_id = s.cmd_id
+        s.opened_app = ""
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
@@ -383,10 +384,14 @@ class WireSink(Executor):
         )
         result = ExecResult(cmd, posted_t=s.clock.now(), posted_client_t=client_t)
         observed = reply.get("observed")
-        if cmd.verb == "open" and s.mode == "drive" and isinstance(observed, dict):
+        if cmd.verb in ("open", "action") and s.mode == "drive" and isinstance(observed, dict):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
-                result.opened_app = display
+                s.opened_app = display
+                if cmd.verb == "open":
+                    result.opened_app = display
+            elif observed.get("open") == "folder":
+                s.opened_app = "folder"  # shown by the file manager, whatever its name
         if (steps := getattr(s, "steps", None)) is not None:  # the phone remote's step list
             steps.append((s.current, describe_command(cmd)[:160]))
         journal = getattr(s, "journal", None)
@@ -467,6 +472,9 @@ RECOVERY_HINTS = {
     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
     "and ask the user to switch to Drive mode.",
 }
+# With the real pointer and keyboard these still end the job: input could land
+# in an app nobody meant.
+FAIL_CLOSED = {"no_target_app", "background_focus"}
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -480,9 +488,10 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str) or mode not in ("background", "drive", "dry-run"):
         return None
-    return RECOVERY_HINTS.get(error.split(":")[0].strip())
+    code = error.split(":")[0].strip()
+    return None if mode == "drive" and code in FAIL_CLOSED else RECOVERY_HINTS.get(code)
 
 
 def client_to_session(at, frame):
@@ -734,8 +743,10 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines):
-        frame = self.ring.newest()
+    async def raw(self, lines, frame=None):
+        """frame: stands in when there is no picture, for lines that name no
+        place on the screen."""
+        frame = self.ring.newest() or frame
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
         table = self.elements.for_frame(frame.width, frame.height) if self.elements else None

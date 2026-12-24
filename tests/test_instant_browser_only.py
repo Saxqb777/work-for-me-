@@ -155,5 +155,5 @@ def test_the_target_app_decides_over_the_frontmost_report(monkeypatch, target, f
                 await until(ws, "error")
 
     asyncio.run(run())
-    assert seen == [target]
+    assert set(seen) == {target}
     assert bool(models) is not instant_reload
