@@ -469,6 +469,8 @@ class Session:
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
         self.past = quick.Past()  # the last answer and website, for words that go on from them
         self.opened_app = ""  # what the last `open` brought to the front, as the client saw it
+        self.keys_apps = ()  # the app(s) in front when the last keys were sent, as the client saw it
+        self.place = ""  # where the instant job's next keys belong, once it opened something
         self.ended = None  # (title, brain clock) of the last job, however it ended
         self.asking = set()  # ids of jobs that ended with a question
         self.paused = None  # Paused: a job that stopped before it was finished
@@ -1828,6 +1830,7 @@ class Session:
         "mode_unavailable": "that mode is not available",
         "action_app_missing": "no app by that name",
         "not_in_front": "it did not come to the front",
+        "keys_elsewhere": "another app was in front, so the keys went there",
         "guide_mode": "Show me only shows, it never acts. Pick Do it in Settings",
     }
 
@@ -1911,6 +1914,7 @@ class Session:
         heard: a spoken `open` that finds no such app goes to the planner:
         the name was misheard ("open Jimin") or is a website of its own."""
         status, timings, did = "stopped", [], []
+        self.place = ""
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.publish_tasks()
@@ -1982,22 +1986,29 @@ class Session:
             if why in NO_APP and step.url:  # no such app here: its website
                 step = quick.Step("web", step.name, url=step.url, site=step.site)
             else:
-                return why or await self.not_in_front(step)
+                why = why or await self.not_in_front(step)
+                self.place = self.opened_app or step.name
+                return why
         if step.kind == "web":
             lines = quick.web_lines(step, self.runs_actions(self.mode == "guide"))
             if not lines:
                 return "open_invalid_url"
-            return await self.instant_lines(t, lines, decider, timings) or await self.not_in_front(step)
+            why = await self.instant_lines(t, lines, decider, timings) or await self.not_in_front(step)
+            self.place = self.opened_app
+            return why
         if step.kind == "sum" and self.mode == "guide":
             return ""  # the answer is all there is to show
         if step.kind == "sum":
             front = self.state.get("frontmost_app")
+            self.place = step.name
             if self.mode != "drive" or front != step.name:
                 why = await self.instant_lines(t, [f"open {quote(step.name)}"], decider, timings)
                 if why := why or await self.not_in_front(step):
                     return why
+                self.place = self.opened_app or step.name
             # What an earlier sum left on the display goes first.
-            return await self.instant_lines(t, ["press escape", f"type {quote(step.sum.keys)}"], decider, timings)
+            lines = ["press escape", f"type {quote(step.sum.keys)}"]
+            return await self.instant_lines(t, lines, decider, timings) or self.keys_elsewhere()
         intent = step.intent
         # Held by the app: a password field may have the keyboard.
         if (why := await self.brain(decider=decider, model=NoModel())._wait_frames()) is not None:
@@ -2010,7 +2021,20 @@ class Session:
             if frame is None:
                 raise instant.InstantError("No screen frame yet: Work For Me needs Screen Recording to act.")
             lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
-        return await self.instant_lines(t, lines, decider, timings, ask=True)
+        why = await self.instant_lines(t, lines, decider, timings, ask=True) or self.keys_elsewhere()
+        if intent.kind == "press":
+            self.place = ""  # it may have switched to another app
+        return why
+
+    def keys_elsewhere(self) -> str:
+        """Keys go to the app in front, whatever it is: "" when that was the
+        one this job opened (or nobody can say), else why it is no tick."""
+        if not self.place or self.target_app:
+            return ""
+        ours = self.place.lower()
+        if all(n.lower() == ours or (n.lower() != "finder" and same_app(self.place, n)) for n in self.keys_apps):
+            return ""
+        return "keys_elsewhere"
 
     async def instant_lines(self, t, lines, decider, timings, ask=False) -> str:
         """Run the lines: "" or why one did not. ask=False: the lines are ours

@@ -124,13 +124,15 @@ def start(mode="drive"):
     return client(mode, platform="macos", drive_consent=True, capabilities=["actions"])
 
 
-async def step(ws, front=None, error=""):
-    """The next line; answered like the app: it ran, with `front` in front."""
+async def step(ws, front=None, error="", told=True, **observed):
+    """The next line; answered like the app: it ran, with `front` in front.
+    told=False: its report of what is in front is not here yet."""
     c = (await until(ws, "computer.commands"))["cmds"][0]
-    r = dict(cmd_id=c["cmd_id"], at=1, ok=not error, error=error)
+    r = dict(cmd_id=c["cmd_id"], at=1, ok=not error, error=error, observed=observed)
     if front:
-        r["observed"] = dict(opened_app=front)
-        await send(ws, "client.state", held=[], frontmost_app=front)
+        r["observed"]["opened_app"] = front
+        if told:
+            await send(ws, "client.state", held=[], frontmost_app=front)
     await send(ws, "computer.command.results", results=[r])
     return c["line"]
 
@@ -151,6 +153,49 @@ def test_a_sum_is_done_in_calculator_and_said(no_model):
 
     asyncio.run(run())
     assert no_model.calls == []
+
+
+def test_a_sum_goes_to_calculator_also_right_after_another_app(no_model):
+    # On a real Mac "open Chrome, then 12*12" typed 12*12= into Chrome: the
+    # report that Chrome was in front came after the sum had begun.
+    async def run():
+        async with start() as (ws, s):
+            await send(ws, "client.state", held=[], frontmost_app="Calculator")
+            await send(ws, "input.text.append", text="open Chrome, then 12*12")
+            assert await step(ws, "Google Chrome", told=False) == 'open "Chrome"'
+            assert await step(ws, "Calculator", told=False) == 'open "Calculator"'
+            await step(ws, keys_app="Calculator")
+            await step(ws, keys_app="Calculator")
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("went", [dict(keys_app="Google Chrome"), dict(keys_app="Calculator", keys_app_after="Finder")])
+def test_keys_that_went_to_another_app_are_no_tick(no_model, went):
+    async def run():
+        async with start() as (ws, s):
+            await send(ws, "input.text.append", text="100 plus 100")
+            await step(ws, "Calculator")
+            await step(ws)
+            await step(ws, **went)
+            err = await until(ws, "error", code="instant")
+            assert err["message"].startswith("100 + 100 = 200, but not in Calculator: another app was in front")
+            await until(ws, "task.updated", state="stopped")
+
+    asyncio.run(run())
+
+
+def test_text_goes_to_the_app_that_was_just_opened(no_model):
+    async def run(went, state):
+        async with start() as (ws, s):
+            await send(ws, "input.text.append", text="open Notes and type hello")
+            await step(ws, "Notes")
+            assert await step(ws, keys_app=went) == 'type "hello"'
+            await until(ws, "task.updated", state=state)
+
+    asyncio.run(run("Notes", "done"))
+    asyncio.run(run("Mail", "stopped"))
 
 
 def test_a_hand_on_the_mouse_stops_the_rest_of_a_chain(no_model):

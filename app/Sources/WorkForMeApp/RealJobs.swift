@@ -38,6 +38,8 @@ enum RealJobs {
         Job(say: "open chrome", shows: { inFront(chrome) }),
         Job(say: "open youtube", shows: { page("youtube") }, seconds: 20),
         Job(say: "open calculator and 7 times 8", shows: { calculator("56") }),
+        // One right after the other: the sum belongs in Calculator, not in the page.
+        Job(say: "open chrome, then 12 times 12", shows: { calculator("144") }),
         Job(say: "open Blorptastic", shows: nil),
     ]
     static let spoken: [Job] = [
@@ -133,8 +135,8 @@ enum RealJobs {
     private static func takenOver(_ state: AppState) async {
         let known = Set(state.tasks.map(\.id))
         // Sums alone go too fast to get in between; going back and forth takes ten seconds.
-        state.ask((11...23).map { "open chrome, then \($0)*\($0)" }.joined(separator: ", then "))
-        let began = await wait(10) { calculator("121") }
+        state.ask((13...25).map { "open chrome, then \($0)*\($0)" }.joined(separator: ", then "))
+        let began = await wait(10) { calculator("169") || calculator("196") || calculator("225") }
         // A hand still leaving the mouse as the job starts is no stop: ClientSession.settleSeconds.
         _ = await wait(1.6) { false }
         let running = state.current != nil

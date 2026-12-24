@@ -356,7 +356,7 @@ class WireSink(Executor):
             # A stop or interrupt landed while the label went out: post nothing.
             return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
         s.sent_cmd_id = s.cmd_id
-        s.opened_app = ""
+        s.opened_app, s.keys_apps = "", ()
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
@@ -388,10 +388,15 @@ class WireSink(Executor):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 s.opened_app = display
+                if "frontmost_app" in s.state:  # the next report may come after the next line
+                    s.state["frontmost_app"] = display
                 if cmd.verb == "open":
                     result.opened_app = display
             elif observed.get("open") == "folder":
                 s.opened_app = "folder"  # shown by the file manager, whatever its name
+        if cmd.verb in ("press", "type") and isinstance(observed, dict):
+            names = (observed.get("keys_app"), observed.get("keys_app_after"))
+            s.keys_apps = tuple(n for n in names if isinstance(n, str) and n.isprintable() and 0 < len(n) <= 256)
         if (steps := getattr(s, "steps", None)) is not None:  # the phone remote's step list
             steps.append((s.current, describe_command(cmd)[:160]))
         journal = getattr(s, "journal", None)

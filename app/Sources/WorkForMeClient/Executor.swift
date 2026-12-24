@@ -351,6 +351,8 @@ public final class Executor {
                 // A release goes where its key went down.
                 keysTo = keyPID.map { .process($0) }
             }
+            let keysHere = targetApp == nil && planned.contains { $0.kind == .keyDown || $0.kind == .unicode }
+            let before = keysHere ? frontmostPID() : nil
             let t = clock.now()
             do {
                 try postAll(planned, to: .system, keysTo: keysTo, beforeKey: keyGuard)
@@ -368,7 +370,13 @@ public final class Executor {
             // Keys posted to the shared app's process are not HID events.
             let via = planned.isEmpty ? "noop"
                 : keysTo != nil && planned.allSatisfy({ Self.isKey($0) || $0.kind == .sleep }) ? "pid-events" : "hid-events"
-            return ExecOutcome(ok: true, via: via, postedAt: t, planned: planned, cursor: cursor)
+            // Keys went to the app in front: which one, so that "typed" is
+            // only said of the right one. Text takes a while, so also after it
+            // (a shortcut may well bring another app forward).
+            var observed: [String: String] = [:]
+            if let before { observed["keys_app"] = appName(before) }
+            if case .type = cmd, let after = frontmostPID(), before != nil, after != before { observed["keys_app_after"] = appName(after) }
+            return ExecOutcome(ok: true, via: via, postedAt: t, observed: observed, planned: planned, cursor: cursor)
         case .background:
             return background(cmd, planned: planned, planHeld: planHeld, cursor: cursor, selection: selection)
         }

@@ -27,6 +27,24 @@ import Testing
         return e
     }
 
+    /// Keys go to whatever is in front: the brain hears where they went, so
+    /// a sum typed into the browser is never ticked.
+    @Test func keysSayWhichAppTheyWentTo() {
+        let e = Executor(mode: .drive, poster: RecordingPoster())
+        e.appName = { $0 == 42 ? "Calculator" : "Google Chrome" }
+        e.frontmostPID = { 42 }
+        #expect(e.execute(.type(text: "1+1="), mapping: nil).observed == ["keys_app": "Calculator"])
+        #expect(e.execute(.press(keys: ["escape"]), mapping: nil).observed == ["keys_app": "Calculator"])
+        #expect(e.execute(.wait(ms: 0), mapping: nil).observed.isEmpty)
+        // Another app came forward while it was typing.
+        var asked = 0
+        e.frontmostPID = { asked += 1; return asked == 1 ? 42 : 7 }
+        #expect(e.execute(.type(text: "1+1="), mapping: nil).observed == ["keys_app": "Calculator", "keys_app_after": "Google Chrome"])
+        // A shortcut may do that on purpose.
+        asked = 0
+        #expect(e.execute(.press(keys: ["cmd", "h"]), mapping: nil).observed == ["keys_app": "Calculator"])
+    }
+
     /// In front, an app is open once you see it: only then is it reported.
     @Test func openedIsOnlyWhatCameToTheFront() {
         let e = executor(.drive, opens: Opens())
