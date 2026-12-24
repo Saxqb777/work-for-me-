@@ -24,10 +24,23 @@ shot_overlay() {  # state theme delay
   echo "$OUT/overlay-$1-$2.png"
 }
 
+# The window writes its number once it is up: at once on most Macs, seconds
+# later on a busy one. Then it stays for about three seconds.
+wait_window() {
+  tries=0
+  while [ ! -s "$FRAME" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 200 ] || { echo "no window for $1 after 20 s" >&2; return 1; }
+    sleep 0.1
+  done
+  sleep 1.6
+}
+
 shot_window() {  # name theme
+  : > "$FRAME"  # never the window before this one
   "$APP" --shot "$1" --theme "$2" --frame-file "$FRAME" >/dev/null 2>&1 &
   pid=$!
-  sleep 2.5
+  wait_window "$1-$2"
   screencapture -x -o -l "$(cat "$FRAME")" "$OUT/$1-$2.png"
   wait "$pid" 2>/dev/null || true
   echo "$OUT/$1-$2.png"

@@ -2,11 +2,12 @@
 # Print the SHA-1 of a stable, self-signed code signing identity for local
 # builds, creating it on first use.
 #
-# Why: an ad-hoc signature changes with every build, and macOS ties Screen
-# Recording, Accessibility, Input Monitoring and Microphone grants to it, so
-# each rebuild silently drops them (the switch in System Settings still shows
-# "on" for the old build). Signed with a fixed certificate, the designated
-# requirement becomes "identifier + certificate" and grants survive rebuilds.
+# Why: macOS ties Screen Recording, Accessibility, Input Monitoring and
+# Microphone to an app's designated requirement. The plain build names only the
+# identifier there, so its permissions survive a rebuild, but any program on
+# this Mac that calls itself the same could use them. Signed with a fixed
+# certificate, the requirement becomes "identifier + certificate": the
+# permissions survive too, and only builds signed here get them.
 #
 # The identity lives in its own keychain, never in the login keychain, and
 # never leaves this Mac. codesign may use its key without a prompt; any other
