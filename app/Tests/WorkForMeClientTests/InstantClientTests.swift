@@ -23,7 +23,48 @@ import Testing
             opens.calls.append((t, activate))
             return nil
         }
+        e.openWait = 0
         return e
+    }
+
+    /// In front, an app is open once you see it: only then is it reported.
+    @Test func openedIsOnlyWhatCameToTheFront() {
+        let e = executor(.drive, opens: Opens())
+        e.openWait = 0.3
+        e.runningPID = { $0 == "/Applications/Safari.app" ? 42 : $0 == Executor.finderPath ? 7 : nil }
+        e.appName = { $0 == 42 ? "Safari" : "Finder" }
+        e.defaultHandler = { _ in URL(fileURLWithPath: "/Applications/Safari.app") }
+        var front: pid_t = 1
+        var pushed: [pid_t] = []
+        e.frontmostPID = { front }
+        e.bringForward = { pushed.append($0) }
+        let hidden = e.execute(.open(target: "Safari"), mapping: nil)
+        #expect(hidden.ok && hidden.observed == ["open": "app"])
+        #expect(pushed == [42], "it is asked forward once")
+        // It opened behind another window, and comes when asked.
+        e.bringForward = { front = $0 }
+        #expect(e.execute(.open(target: "Safari"), mapping: nil).observed["opened_app"] == "Safari")
+        #expect(e.execute(.open(target: "https://example.com"), mapping: nil).observed["opened_app"] == "Safari")
+        #expect(e.execute(.open(target: "downloads"), mapping: nil).observed == ["open": "folder", "opened_app": "Finder"])
+        // A stop ends the wait at once.
+        front = 1
+        e.bringForward = { _ in }
+        e.openWait = 30
+        e.stopped = { true }
+        let t = Date()
+        #expect(e.execute(.open(target: "Safari"), mapping: nil).observed["opened_app"] == nil)
+        #expect(Date().timeIntervalSince(t) < 5)
+        // Behind other windows nothing comes forward, so nothing is claimed.
+        let back = executor(.background, opens: Opens())
+        back.runningPID = { _ in 42 }
+        back.frontmostPID = { 42 }
+        #expect(back.execute(.open(target: "Safari"), mapping: nil).observed == ["open": "app"])
+    }
+
+    @Test func withoutAccessibilityItSaysSo() {
+        final class Refused: EventPoster { func post(_ e: OSEvent, to target: PostTarget) throws { throw PostError.noPostAccess } }
+        let e = Executor(mode: .drive, poster: Refused())
+        #expect(e.execute(.type(text: "hi"), mapping: nil).error == "no_accessibility")
     }
 
     @Test func webAndDraftUseOnlyTheWorkspace() throws {

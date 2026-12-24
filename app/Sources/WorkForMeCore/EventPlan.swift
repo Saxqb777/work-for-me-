@@ -77,6 +77,10 @@ public struct HeldState: Equatable, Sendable {
 public enum EventPlanner {
     public static let scrollPxPerLine = 40
     public static let typeChunk = 20  // CGEventKeyboardSetUnicodeString takes up to 20 UTF-16 units
+    /// Up to this many characters are typed one key at a time, like a person.
+    /// An app without a text field (Calculator) takes only the first
+    /// character of a key event; a longer text always has a field to go into.
+    public static let keyByKey = 200
 
     public enum PlanError: Error, Equatable { case noMapping }
 
@@ -124,6 +128,7 @@ public enum EventPlanner {
             }
             return [OSEvent(.mouseMove, x: gx, y: gy, flags: f), OSEvent(.scroll, x: gx, y: gy, flags: f, dx: lines(dx), dy: lines(dy))]
         case .type(let text):
+            if text.count <= keyByKey { return keyed(text).map { OSEvent(.unicode, flags: f, text: $0) } }
             var evs: [OSEvent] = []
             var chunk = ""
             var units = 0
@@ -190,6 +195,21 @@ public enum EventPlanner {
         case .pointAt, .pointElement, .draw, .clearInk:
             return []  // drawn on the overlay only: never an OS event
         }
+    }
+
+    /// One piece for each character. A line break or tab stays with the
+    /// character before it: alone it would be a press of Return or Tab, which
+    /// sends a message or leaves the field.
+    static func keyed(_ text: String) -> [String] {
+        var out: [String] = []
+        for ch in text {
+            if ch.isNewline || ch == "\t", let last = out.last, last.utf16.count + ch.utf16.count <= typeChunk {
+                out[out.count - 1] = last + String(ch)
+            } else {
+                out.append(String(ch))
+            }
+        }
+        return out
     }
 
     /// Release everything held: mouse button first, then keys in reverse press order.

@@ -34,7 +34,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Jobs window's tab (Jobs, Scheduled, ..., Settings).
     let jobsTab = JobsSelection()
     private var indicatorObserver: AnyCancellable?
-    private var listeningObserver: AnyCancellable?
     /// Built-in updates (design: src/workforme/update.py): nothing is asked until the user clicks
     /// "Check for Updates…" or turns on the daily check.
     var updates: UpdateController?
@@ -120,17 +119,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
-            }
-        // On, off, and what it acts on show on the small bar for a moment; it
-        // never takes the keyboard from the app you are in.
-        listeningObserver = state.$listening.removeDuplicates().dropFirst().map { ($0 ? 6.0 : 2.5, ReceiptManners.Reason.asked) }
-            .merge(with: state.$heard.compactMap { $0 }.map { _ in (6.0, ReceiptManners.Reason.heard) })
-            .sink { [weak self] seconds, why in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.receipt.show(for: why)
-                    self.receipt.hideSoon(after: seconds)
-                }
             }
         watchTheScreen()
         state.showDisclosure = { [weak self] in
@@ -549,6 +537,9 @@ if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
 } else if let i = argv.firstIndex(of: "--self-test"), i + 1 < argv.count {
     SelfTest.run(outDir: argv[i + 1])
 } else {
+    if let i = argv.firstIndex(of: "--real-jobs"), i + 1 < argv.count {
+        MainActor.assumeIsolated { RealJobs.prepare(outDir: argv[i + 1], voice: argv.contains("--voice")) }
+    }
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)

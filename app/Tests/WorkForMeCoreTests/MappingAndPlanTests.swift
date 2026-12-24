@@ -83,14 +83,27 @@ import Testing
         #expect(held.isEmpty)
     }
 
-    @Test func typeChunksAt20UTF16Units() throws {
+    /// Calculator took only the "1" of a "100+100=" sent as one key.
+    @Test func ordinaryTextIsTypedOneKeyAtATime() throws {
         var held = HeldState()
-        let text = String(repeating: "a", count: 45)
+        func pieces(_ text: String) throws -> [String] {
+            try EventPlanner.plan(.type(text: text), mapping: nil, held: &held).map { $0.text ?? "" }
+        }
+        #expect(try pieces("100+100=") == ["1", "0", "0", "+", "1", "0", "0", "="])
+        #expect(try pieces("a\u{1F600}é") == ["a", "\u{1F600}", "é"], "an emoji is one key")
+        #expect(try pieces("Hi\nyou\tthere") == ["H", "i\n", "y", "o", "u\t", "t", "h", "e", "r", "e"],
+                "a line break never goes out alone: it would send the message")
+        #expect(try pieces("") == [])
+    }
+
+    @Test func aLongTextGoesOutInChunksOf20UTF16Units() throws {
+        var held = HeldState()
+        let text = String(repeating: "a", count: 245)
         let evs = try EventPlanner.plan(.type(text: text), mapping: nil, held: &held)
-        #expect(evs.map { $0.text?.count ?? 0 } == [20, 20, 5])
+        #expect(evs.map { $0.text?.count ?? 0 } == Array(repeating: 20, count: 12) + [5])
         // emoji are 2 UTF-16 units and must not be split
-        let e = try EventPlanner.plan(.type(text: String(repeating: "\u{1F600}", count: 11)), mapping: nil, held: &held)
-        #expect(e.map { $0.text?.utf16.count ?? 0 } == [20, 2])
+        let e = try EventPlanner.plan(.type(text: String(repeating: "\u{1F600}", count: 201)), mapping: nil, held: &held)
+        #expect(e.allSatisfy { ($0.text?.utf16.count ?? 0) <= 20 } && e.map { $0.text ?? "" }.joined().count == 201)
     }
 
     @Test func scrollDirection() throws {

@@ -173,6 +173,29 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
     assert len(seen) == MAX_RECOVERIES + 1
 
 
+def test_without_accessibility_the_job_ends_and_says_where_to_turn_it_on(monkeypatch):
+    # Another try cannot help: macOS lets the app do nothing until the user
+    # allows it. The same words whether a model or no model did the job.
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    planner(monkeypatch, [["press cmd+l"], ['done "x"']], seen)
+    says = "Work For Me may not click or type yet. Turn it on in System Settings > Privacy & Security > Accessibility"
+
+    async def run():
+        async with client("drive", platform="macos", drive_consent=True) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="find the kites page in the open Safari window")
+            await refuse(ws, (await until(ws, "computer.commands"))["cmds"][0], "no_accessibility")
+            assert (await until(ws, "error"))["message"] == says
+            await until(ws, "task.updated", state="stopped")
+            await send(ws, "input.text.append", text="press escape")
+            await refuse(ws, (await until(ws, "computer.commands"))["cmds"][0], "no_accessibility")
+            assert (await until(ws, "error"))["message"].endswith(says)
+
+    asyncio.run(run())
+    assert len(seen) == 1
+
+
 @pytest.mark.parametrize(
     "mode, error",
     [

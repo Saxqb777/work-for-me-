@@ -136,7 +136,7 @@ final class RealMacCheck: MacCheckWork {
         let mode = state.effectiveMode
         if mode == .background || mode == .drive { return nil }
         if state.provider == "Demo" { return "Demo never acts. Pick Claude in Settings > Models." }
-        return "The mode is \u{201C}\(mode.title)\u{201D}, which never presses anything. Pick \u{201C}\(InputMode.background.title)\u{201D} in Settings > General."
+        return "The mode is \u{201C}\(mode.title)\u{201D}, which never presses anything. Pick \u{201C}\(InputMode.drive.title)\u{201D} in Settings > General."
     }
 
     private func hears() async -> MacCheck.Outcome {
@@ -282,15 +282,17 @@ final class SampleMic: MicSource {
     private(set) var saidAt: Double?
 
     static let quiet = Data(count: 1920)  // 40 ms at 24 kHz
-    private let words: [Data]
+    private var words: [Data]
     private var next: Int?
     private var timer: DispatchSourceTimer?
 
-    init(_ samples: [Int16]) {
+    init(_ samples: [Int16]) { words = Self.chunks(samples) }
+
+    private static func chunks(_ samples: [Int16]) -> [Data] {
         var chunker = PCMChunker()
         var all = chunker.push(samples)
         if let rest = chunker.flush() { all.append(rest) }
-        words = all
+        return all
     }
 
     func start() throws {
@@ -304,6 +306,13 @@ final class SampleMic: MicSource {
     }
 
     func talk() { next = 0 }
+
+    /// Another sentence, while it runs.
+    func say(_ samples: [Int16]) {
+        words = Self.chunks(samples)
+        saidAt = nil
+        next = 0
+    }
 
     func stop() {
         running = false

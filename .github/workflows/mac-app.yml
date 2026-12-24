@@ -39,6 +39,19 @@ jobs:
         run: scripts/build_dmg.sh
       - name: Mount it and prove the app runs its bundled brain
         run: scripts/check_dmg.sh
+      - name: Give it real jobs in the real Calculator and Chrome
+        run: scripts/check_real_jobs.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: WorkForMe-real-jobs
+          path: |
+            build/dmg/real/*.jpg
+            build/dmg/real/*.json
+            build/dmg/real/*.log
+            build/dmg/real/app.*
+          if-no-files-found: warn
+          retention-days: 14
       - name: Name the download
         run: |
           mkdir -p out

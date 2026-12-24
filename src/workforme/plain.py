@@ -109,6 +109,15 @@ def crash(exc: BaseException) -> str:
     return str(exc) if isinstance(exc, NoPicture) else WENT_WRONG
 
 
+# What macOS has not allowed yet: only the user can change it.
+NOT_ALLOWED = {
+    "no_accessibility": "Work For Me may not click or type yet. Turn it on in System Settings > "
+    "Privacy & Security > Accessibility",
+}
+
+
 def refusal(code: str) -> str:
     """A refusal code the app sent back ("stale_target") as words."""
+    if code in NOT_ALLOWED:
+        return NOT_ALLOWED[code]
     return code.replace("_", " ") if re.fullmatch(r"[a-z]+(?:_[a-z]+)+", code) else code

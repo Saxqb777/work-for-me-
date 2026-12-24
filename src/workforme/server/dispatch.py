@@ -8,7 +8,7 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import draw, undo
+from .. import draw, plain, undo
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
@@ -687,7 +687,7 @@ class SessionBrain(Brain):
                 self._went_wrong = True
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger(plain.NOT_ALLOWED.get(error) or "command failed or denied")
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:

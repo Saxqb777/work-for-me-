@@ -122,7 +122,7 @@ struct CommandBarView: View {
     }
 }
 
-/// Do it | Show me | Practice | Use my mouse. The one picked is circled in
+/// Do it | In background | Show me | Practice. The one picked is circled in
 /// ink, the same loop it draws around what it is about to click.
 struct ModeChips: View {
     @Binding var mode: InputMode

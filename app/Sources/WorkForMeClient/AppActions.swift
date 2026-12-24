@@ -94,7 +94,8 @@ public enum AppActions {
             let done = DispatchSemaphore(value: 0)
             var failed = false
             body { e in failed = e != nil; done.signal() }
-            if done.wait(timeout: .now() + 5) == .timedOut { return "action_timeout" }
+            // In front, the wait for the window goes on (`cameForward`).
+            if done.wait(timeout: .now() + (activate ? 1.5 : 5)) == .timedOut { return activate ? nil : "action_timeout" }
             return failed ? "action_failed" : nil
         }
         switch plan {
@@ -181,7 +182,7 @@ extension Executor {
             let runningBundle = Apps.find(target)?.bundleIdentifier?.lowercased()
             guard let bundle, bundle == target || bundle == runningBundle else { return fail("off_target_app") }
         }
-        let observed = ["action": checked.name]
+        var observed = ["action": checked.name]
         if mode == .dryRun {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: observed)
         }
@@ -192,6 +193,15 @@ extension Executor {
         case .script: via = "apple-events"
         case .shortcut: via = "shortcuts"
         case .url, .reveal, .openFolder: via = "workspace"
+        }
+        if mode == .drive {
+            switch plan {
+            case .url(let url, let bundleID):
+                let app = bundleID.map { AppActions.appURL($0) } ?? defaultHandler(url)
+                observed["opened_app"] = cameForward(app?.path)
+            case .reveal, .openFolder: observed["opened_app"] = cameForward(Self.finderPath)
+            case .script, .shortcut: break
+            }
         }
         return ExecOutcome(ok: true, via: via, postedAt: t, observed: observed)
     }

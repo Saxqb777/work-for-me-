@@ -62,7 +62,7 @@ struct Keycap: View {
     }
 }
 
-/// Do it | Show me | Practice | Use my mouse, as a segmented track (Settings).
+/// Do it | In background | Show me | Practice, as a segmented track (Settings).
 struct ModeSegments: View {
     @Binding var mode: InputMode
     var driveAllowed: Bool
@@ -85,7 +85,7 @@ struct ModeSegments: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(disabled ? "Turn on \u{201C}Let it use my mouse\u{201D} in Settings > Safety first" : m.note)
+                .help(disabled ? InputMode.needsMouse : m.note)
                 .accessibilityLabel(m.title)
                 .accessibilityAddTraits(mode == m ? .isSelected : [])
             }
@@ -99,23 +99,23 @@ struct ModeSegments: View {
 extension InputMode {
     var title: String {
         switch self {
-        case .background: return "Do it"
+        case .drive: return "Do it"
+        case .background: return "In background"
         case .guide: return "Show me"
         case .dryRun: return "Practice"
-        case .drive: return "Use my mouse"
         }
     }
     var note: String {
         switch self {
-        case .background: return "Works in your apps. Pointer stays put."
+        case .drive: return "Works in front of you. Move your mouse to stop."
+        case .background: return "Works behind your windows. Your mouse stays free."
         case .guide: return "Points and explains. You click."
         case .dryRun: return "Shows each step. Clicks nothing."
-        case .drive: return "Uses your mouse. Move yours to stop."
         }
     }
-    /// The order modes are offered in: the everyday one first, the one that
-    /// takes over the mouse last.
-    static let shown: [InputMode] = [.background, .guide, .dryRun, .drive]
+    static let needsMouse = "Turn on \u{201C}Let it use my mouse\u{201D} in Settings > Safety first"
+    /// The order modes are offered in: the everyday one first.
+    static let shown: [InputMode] = [.drive, .background, .guide, .dryRun]
 }
 
 /// 16 pt mark for a step or task: an ink tick when done, a play mark for the

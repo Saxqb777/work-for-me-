@@ -157,16 +157,16 @@ struct SettingsView: View {
             Toggle(isOn: $state.driveConsent) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Let it use my mouse")
-                    Text("Turns on \u{201C}Use my mouse\u{201D}: it moves your real mouse and types on your keyboard. Press Esc twice to stop.").font(T.callout).foregroundStyle(P.ink2)
+                    Text("On: it works in front of you with your real mouse and keyboard. Move your mouse or press Esc to stop it. Off: it works behind your windows.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.ink2) }
             VStack(alignment: .leading, spacing: 4) {
-                Picker("Pointer tolerance", selection: $state.pointerTolerance) {
+                Picker("When I move my mouse", selection: $state.pointerTolerance) {
                     ForEach(PointerTolerance.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text(state.pointerTolerance.note + " Used when it uses your mouse, and in Practice.").font(T.callout).foregroundStyle(P.ink2)
+                Text(state.pointerTolerance.note).font(T.callout).foregroundStyle(P.ink2)
             }
         }
     }

@@ -164,6 +164,17 @@ enum Shots {
             job.state = "done"
             job.steps.append(Step(id: "c9", line: "done \"Claude has the deck and is writing\"", text: "Claude has the deck and is writing", status: .done))
             state.finished = job
+        case "ignored":  // heard, and taken for talk
+            state.ignored = "I might open the window later"
+        case "question":  // it needs something from you
+            job.state = "done"
+            job.asks = true
+            job.notes = ["Which chat should I open, Sam or the design team?"]
+            state.finished = job
+        case "moved":  // you took the mouse
+            job.state = "stopped"
+            state.finished = job
+            state.tookOver = "Stopped: you moved the mouse. Say \u{201C}continue\u{201D} to go on."
         case "answer":
             state.showAnswer("The Q3 deck has 14 slides. Sales are up 8 percent on last quarter, and Sam needs the final numbers by Thursday at noon, "
                              + "so check slide 9 before you send it.")
@@ -234,7 +245,8 @@ enum Shots {
         s.chatgptSignIn = .missing  // and the Codex CLI is never run for a shot
         s.status = .connected
         s.label = .waiting
-        s.mode = .background
+        s.driveConsent = true
+        s.mode = .drive
         let now = Date()
         func step(_ id: String, _ line: String, _ text: String, _ st: Step.Status, _ c: [Double], waited: Double? = nil) -> Step {
             var x = Step(id: id, line: line, text: text, status: st)
@@ -243,7 +255,7 @@ enum Shots {
             return x
         }
         var current = TaskRecord(id: "9", title: "Download the Q3 deck and give it to Claude for a summary", state: "active",
-                                 started: now.addingTimeInterval(-21), mode: "background")
+                                 started: now.addingTimeInterval(-21), mode: "drive")
         current.steps = [
             step("c1", "open \"Microsoft Teams\"", "Opened Teams", .done, [120, 60, 420, 40, 80, 80]),
             step("c2", "click 712 116", "Opened Design team", .done, [90, 40, 610, 60, 210, 130]),
@@ -252,7 +264,7 @@ enum Shots {
             step("c5", "attach \"Q3-deck.pdf\"", "Attach Q3-deck.pdf", .todo, []),
         ]
         (current.model, current.cost) = ("Claude Sonnet", 0.038)
-        var t1 = TaskRecord(id: "8", title: "Search for Jev", state: "done", started: now.addingTimeInterval(-600), ended: now.addingTimeInterval(-591.6), mode: "background",
+        var t1 = TaskRecord(id: "8", title: "Search for Jev", state: "done", started: now.addingTimeInterval(-600), ended: now.addingTimeInterval(-591.6), mode: "drive",
                             notes: ["Typed Jev in Directory and pressed Search after your OK. One result, Jev Lindqvist."])
         t1.steps = [
             step("a1", "click 712 116", "Clicked the search field", .done, [90, 40, 610, 120, 180, 100]),
@@ -261,11 +273,11 @@ enum Shots {
             step("a4", "check \"Results for Jev\"", "Confirmed one result", .done, [60, 30, 300, 0, 0, 70]),
         ]
         (t1.model, t1.cost) = ("Claude Haiku", 0.004)
-        var t2 = TaskRecord(id: "7", title: "Rename the Q4 deck in Finder", state: "done", started: now.addingTimeInterval(-7200), ended: now.addingTimeInterval(-7186), mode: "background")
+        var t2 = TaskRecord(id: "7", title: "Rename the Q4 deck in Finder", state: "done", started: now.addingTimeInterval(-7200), ended: now.addingTimeInterval(-7186), mode: "drive")
         (t2.model, t2.cost) = ("Claude Haiku", 0.006)
         var t3 = TaskRecord(id: "6", title: "Find the Kitehouse invoice in Mail", state: "done", started: now.addingTimeInterval(-14400), ended: now.addingTimeInterval(-14378), mode: "dry-run")
         (t3.model, t3.cost) = ("Claude Sonnet", 0.052)
-        var t4 = TaskRecord(id: "5", title: "Book Thursday 3 pm with Sam", state: "stopped", started: now.addingTimeInterval(-90000), ended: now.addingTimeInterval(-89991), mode: "background")
+        var t4 = TaskRecord(id: "5", title: "Book Thursday 3 pm with Sam", state: "stopped", started: now.addingTimeInterval(-90000), ended: now.addingTimeInterval(-89991), mode: "drive")
         (t4.model, t4.cost) = ("Claude Haiku", 0.011)
         s.tasks = [current, t1, t2, t3, t4]
         s.spendUpdated(SpendUpdated(today: 0.42, cap: 5))

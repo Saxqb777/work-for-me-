@@ -406,7 +406,7 @@ struct ReceiptView: View {
             }
             ForEach(state.recent) { t in
                 HStack(spacing: 8) {
-                    StepGlyph(status: t.landed ? .done : .failed)
+                    JobMark(job: t)
                     Text(t.title).font(T.ticket).foregroundStyle(P.ink).lineLimit(1).truncationMode(.tail)
                     Spacer()
                     if let usd = t.cost {
@@ -600,10 +600,15 @@ struct ReceiptManners: Equatable {
 
     private(set) var putAway = false
     private(set) var hideWords = false
+    /// The switch is on: the bar stays, until the X.
+    private(set) var stays = false
+
+    mutating func switched(on: Bool) { stays = on }
 
     /// The user closed it. `byX`: with the X, not by clicking somewhere else.
     mutating func closed(jobRunning: Bool, byX: Bool = false) {
-        putAway = jobRunning
+        if byX { stays = false }
+        putAway = jobRunning && !stays
         hideWords = byX && !jobRunning
     }
 
@@ -651,8 +656,9 @@ extension AppState {
 /// menu-bar icon. It never makes Work For Me the active app, so the app you
 /// are in keeps its focus while the job works in it. The bar shows itself when
 /// you talk, when a job starts, when a step needs your OK, and when there is
-/// an answer; it goes away a few seconds after the job ends. The whole receipt
-/// opens only when you click the bar, or from the icon's menu.
+/// an answer. While the switch is on it stays, small, so you always see that it
+/// listens; else it goes away a few seconds after the job ends. The whole
+/// receipt opens only when you click the bar, or from the icon's menu.
 final class ReceiptController {
     let state: AppState
     weak var statusItem: NSStatusItem?
@@ -675,6 +681,21 @@ final class ReceiptController {
         let model = state.overlay.model
         let jobStarted = state.$tasks.map { $0.first { $0.state == "active" }?.id }.removeDuplicates()
         watchers = [
+            // On, off, and the words it acts on or lets go.
+            state.$listening.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
+                guard let self else { return }
+                self.manners.switched(on: on)
+                self.show(for: .asked)
+                self.hideSoon(after: on ? 6 : 2.5)
+            },
+            state.$heard.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.show(for: .heard)
+                self?.hideSoon(after: 6)
+            },
+            state.$ignored.compactMap { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in
+                self?.show(for: .words)
+                self?.hideSoon(after: 8)
+            },
             jobStarted.dropFirst().receive(on: RunLoop.main).sink { [weak self] id in
                 guard let self else { return }
                 self.show(for: id != nil ? .newJob : .finished)
@@ -764,6 +785,16 @@ final class ReceiptController {
         state.slipIsAway()
     }
 
+    /// Nothing more to say: away, or only small while the switch is on.
+    private func settle() {
+        guard manners.stays, state.listening else { return hide() }
+        hideWork?.cancel()
+        hideWork = nil
+        setOpen(false)
+        clearProblem()
+        state.slipIsAway()
+    }
+
     /// What went wrong is over once it is away; an answer waits for you.
     private func clearProblem() {
         keepUntil = .distantPast
@@ -779,7 +810,7 @@ final class ReceiptController {
         manners.closed(jobRunning: state.current != nil, byX: done)
         state.answerSeen = true
         if done, state.current == nil { state.answer = nil }
-        hide()
+        settle()
     }
 
     /// You clicked somewhere else. While a job runs, the bar stays and an open
@@ -810,7 +841,7 @@ final class ReceiptController {
             }
             self.clearProblem()  // also from a receipt that stays
             guard !self.mode.isOpen, self.state.current == nil, self.state.answer == nil || self.state.answerSeen else { return }
-            self.hide()
+            self.settle()
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(seconds, keepUntil.timeIntervalSinceNow), execute: work)

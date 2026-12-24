@@ -181,15 +181,15 @@ public enum PointerTolerance: String, CaseIterable, Codable, Sendable {
         switch self {
         case .sensitive: return "Sensitive"
         case .standard: return "Standard"
-        case .assistive: return "Assistive"
+        case .assistive: return "Relaxed"
         }
     }
 
     public var note: String {
         switch self {
-        case .sensitive: return "The smallest pointer move stops a task."
-        case .standard: return "A short pointer move stops a task."
-        case .assistive: return "For gamepad, head and other assistive pointers: drift is ignored, a deliberate move still stops a task."
+        case .sensitive: return "The smallest move of the mouse stops a job."
+        case .standard: return "A short move of the mouse stops a job."
+        case .assistive: return "A real move of the mouse stops a job, a nudge does not. Also for gamepad and head pointers, which drift."
         }
     }
 

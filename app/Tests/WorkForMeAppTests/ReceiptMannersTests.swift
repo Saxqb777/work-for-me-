@@ -39,6 +39,21 @@ import Testing
         #expect(may(.finished) && may(.words))
     }
 
+    /// While the switch is on only the X puts it away.
+    @Test func onItStaysUntilTheX() {
+        var m = ReceiptManners()
+        func may(_ why: ReceiptManners.Reason) -> Bool { m.opens(for: why) }
+        m.switched(on: true)
+        m.closed(jobRunning: true)
+        #expect(m.stays && may(.answer), "only clicked elsewhere")
+        m.closed(jobRunning: true, byX: true)
+        #expect(!m.stays && !may(.answer))
+        #expect(may(.finished) && !m.stays, "it says how the job ended and goes again")
+        m.switched(on: false)
+        m.switched(on: true)
+        #expect(m.stays)
+    }
+
     @Test func whatWentWrongStaysLongEnoughToRead() {
         #expect(ReceiptManners.readingTime("Too long") == 8)
         #expect(ReceiptManners.readingTime(String(repeating: "word ", count: 34)) > 12)
@@ -110,15 +125,15 @@ import Testing
         r.close()
     }
 
-    @Test func yourWordsShowWhileYouTalkAndGoAgain() async {
+    /// On, the bar is there: you see that it listens, what it hears, and that
+    /// it is ready again. It went away between two jobs, which read as off.
+    @Test func onItStaysAndYourWordsComeAndGo() async {
         let (state, r) = receipt()
         state.listening = true
-        state.brainListens(ListenState(on: true, speaking: true))
-        await moment()
-        #expect(!r.isVisible, "a sound alone shows nothing")
-        state.brainListens(ListenState(on: true, words: "Open Teams and"))
         await wait { r.isVisible }
-        #expect(r.isVisible && state.stripLine() == StripLine(kind: .speaking, text: "Open Teams and"))
+        #expect(r.isVisible && !r.isOpen && [.listening, .starting].contains(state.stripLine().kind))
+        state.brainListens(ListenState(on: true, words: "Open Teams and"))
+        #expect(state.stripLine() == StripLine(kind: .speaking, text: "Open Teams and"))
         r.stepAside()
         #expect(r.isVisible, "a click elsewhere does not cut you off")
         r.hideSoon(after: 0)
@@ -126,8 +141,58 @@ import Testing
         #expect(r.isVisible, "nor does time")
         state.brainListens(ListenState(on: true, speaking: false))
         #expect(state.words == nil && state.heard == nil)
+        r.hideSoon(after: 0)
+        await moment()
+        #expect(r.isVisible, "it still listens")
+        // A job from start to end, and the bar is there for the next one.
+        state.tasks = [job("active")]
+        await moment()
+        state.tasks = [job("done")]
+        state.finished = job("done")
+        await moment()
+        r.hideSoon(after: 0)
+        await wait { state.finished == nil }
+        #expect(r.isVisible && state.finished == nil)
+        r.pin()
+        r.stepAside()
+        #expect(r.isVisible && !r.isOpen, "a click elsewhere only folds it")
+        r.close(done: true)
+        #expect(!r.isVisible, "the X does put it away")
+        state.brainListens(ListenState(on: true, heard: "Open Teams"))
+        await wait { r.isVisible }
+        #expect(r.isVisible, "a job brings it back")
+        r.hideSoon(after: 0)
         await wait { !r.isVisible }
-        #expect(!r.isVisible, "it led to nothing")
+        #expect(!r.isVisible, "and it goes again, as you left it")
+    }
+
+    @Test func offItSaysSoAndGoes() async {
+        let (state, r) = receipt()
+        state.listening = true
+        await wait { r.isVisible }
+        state.brainListens(ListenState(on: false))
+        await moment()
+        #expect(state.stripLine().kind == .off)
+        r.hideSoon(after: 0)
+        await wait { !r.isVisible }
+        #expect(!r.isVisible)
+    }
+
+    /// The real mouse goes through the app's own windows while a job uses it.
+    @Test func aJobNeverClicksTheBar() async {
+        let (state, r) = receipt()
+        state.listening = true
+        await wait { r.isVisible }
+        func bar() -> ReceiptPanel? {
+            NSApplication.shared.windows.compactMap { $0 as? ReceiptPanel }.first { $0.isVisible }
+        }
+        #expect(bar()?.ignoresMouseEvents == false)
+        state.letClicksThrough(true)
+        state.letClicksThrough(true)
+        #expect(bar()?.ignoresMouseEvents == true)
+        state.letClicksThrough(false)
+        #expect(bar()?.ignoresMouseEvents == false)
+        r.close(done: true)
     }
 
     @Test func theXClosesAnAnswerForGood() async {

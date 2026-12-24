@@ -6,7 +6,7 @@ import SwiftUI
 
 /// What the small bar says: one thing at a time, the one that matters now.
 struct StripLine: Equatable {
-    enum Kind: Equatable { case off, starting, listening, speaking, heard, working, done, stopped, answer, problem, notice }
+    enum Kind: Equatable { case off, starting, listening, speaking, ignored, heard, working, done, asks, stopped, answer, problem, notice }
     var kind: Kind
     var text: String
 
@@ -15,7 +15,7 @@ struct StripLine: Equatable {
         switch kind {
         case .working, .off, .starting, .listening: return 1
         case .heard, .done, .stopped: return 2
-        case .speaking, .answer: return 3
+        case .speaking, .answer, .asks, .ignored: return 3
         case .problem, .notice: return 4
         }
     }
@@ -29,12 +29,18 @@ extension AppState {
             let now = t.steps.last { $0.status == .active || $0.status == .waiting }
             return StripLine(kind: .working, text: now?.text ?? t.title)
         }
+        // Never dropped in silence: you see that it heard you, and what to say.
+        if listening, let i = ignored {
+            return StripLine(kind: .ignored, text: "Not for me? \u{201C}\(Self.short(i))\u{201D}. Say \u{201C}do it\u{201D} and I will.")
+        }
         if let a = answer, !answerSeen { return StripLine(kind: answerIsProblem ? .problem : .answer, text: a) }
         if let p = problem { return StripLine(kind: .problem, text: p) }
         if case .unreachable = status, let note = brainNote { return StripLine(kind: .problem, text: note) }
         if let h = heard { return StripLine(kind: .heard, text: h) }
         if let t = finished {
-            guard t.landed else { return StripLine(kind: .stopped, text: "Stopped: \(t.title)") }
+            // It needs something from you: a question, never a tick.
+            if t.asks == true { return StripLine(kind: .asks, text: t.notes.last ?? t.title) }
+            guard t.landed else { return StripLine(kind: .stopped, text: tookOver ?? "Stopped: \(t.title)") }
             // "done" says in a few words what came of it.
             let said = t.steps.last.flatMap { $0.line.hasPrefix("done \"") && !$0.text.isEmpty ? $0.text : nil }
             return StripLine(kind: .done, text: said ?? t.title)
@@ -43,10 +49,16 @@ extension AppState {
         if let note = talkMovedNote { return StripLine(kind: .notice, text: note) }
         if live { return StripLine(kind: .listening, text: liveDetail ?? "Listening and watching") }
         if listening {
-            return status == .connected ? StripLine(kind: .listening, text: speaking ? "Listening" : "Say what you want done")
+            return status == .connected ? StripLine(kind: .listening, text: speaking ? "Listening" : "Listening, just talk")
                 : StripLine(kind: .starting, text: "Starting, one moment")
         }
         return StripLine(kind: .off, text: "Off. \(companion.talk.display) switches it on")
+    }
+
+    /// The words, cut after a few when there are many.
+    static func short(_ words: String) -> String {
+        let t = words.trimmingCharacters(in: CharacterSet(charactersIn: " .,!?\n"))
+        return t.count <= 60 ? t : t.prefix(57).trimmingCharacters(in: .whitespaces) + "\u{2026}"
     }
 }
 
@@ -67,20 +79,25 @@ struct StripView: View {
 
     private var buddy: BuddyModel { state.overlay.model }
 
+    /// While it only listens it is a small tag, out of your way.
+    static let restingWidth: CGFloat = 212
+
     var body: some View {
+        let line = state.stripLine(problem: problem)
+        let resting = confirm == nil && [.listening, .starting].contains(line.kind) && !state.live
         VStack(spacing: 0) {
             ReceiptSlot()
             VStack(spacing: 0) {
                 if let c = confirm {
                     OKBlock(state: state, confirm: c).padding(8)
                 } else {
-                    row(state.stripLine(problem: problem))
+                    row(line)
                 }
             }
             .slip()
             .padding(.horizontal, 7)
         }
-        .frame(width: ReceiptView.width)
+        .frame(width: resting ? Self.restingWidth : ReceiptView.width)
         .fixedSize(horizontal: false, vertical: true)
         .onReceive(buddy.$confirm.removeDuplicates()) { confirm = $0 }
         .onReceive(buddy.$state.combineLatest(buddy.$labelText)) { s, text in
@@ -125,6 +142,8 @@ struct StripView: View {
         case .starting: ProgressView().controlSize(.mini)
         case .listening: wave(moving: state.speaking)
         case .speaking: wave(moving: true)
+        case .ignored: Image(systemName: "ear").font(.system(size: 11, weight: .semibold)).foregroundStyle(P.hold)
+        case .asks: Image(systemName: "questionmark.circle").font(.system(size: 12, weight: .semibold)).foregroundStyle(P.hold)
         case .heard:
             if state.listening { wave(moving: false) } else { StepGlyph(status: .active) }  // typed
         case .working: StepGlyph(status: .active)
@@ -151,8 +170,25 @@ struct StripView: View {
         case .working: return "Working: \(line.text)"
         case .done: return "Done: \(line.text)"
         case .answer: return "Answer: \(line.text)"
+        case .asks: return "It asks: \(line.text)"
         case .problem: return "Problem: \(line.text)"
         default: return line.text
+        }
+    }
+}
+
+/// How a job in a list ended: a tick only when it happened, a question mark
+/// when it needs something from you.
+struct JobMark: View {
+    let job: TaskRecord
+
+    var body: some View {
+        if job.state != "active", job.asks == true {
+            Image(systemName: "questionmark").font(.system(size: 10, weight: .bold)).foregroundStyle(P.hold)
+                .frame(width: 16, height: 16)
+                .accessibilityLabel("Asked you something")
+        } else {
+            StepGlyph(status: job.state == "active" ? .active : job.landed ? .done : .failed)
         }
     }
 }

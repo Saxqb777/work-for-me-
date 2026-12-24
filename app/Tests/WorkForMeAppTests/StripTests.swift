@@ -96,6 +96,50 @@ import Testing
         #expect(state.stripLine().text == "clear my inbox")
     }
 
+    /// Taken for talk: it says so, and how to have it done after all.
+    @Test func whatItLetsGoIsSaid() {
+        let state = on()
+        state.showAnswer("It is 12 degrees.")
+        state.brainListens(ListenState(on: true, words: "100 plus 100"))
+        state.brainListens(ListenState(on: true, ignored: "100 plus 100."))
+        #expect(state.words == nil)
+        #expect(state.stripLine() == StripLine(kind: .ignored,
+                                               text: "Not for me? \u{201C}100 plus 100\u{201D}. Say \u{201C}do it\u{201D} and I will."))
+        state.brainListens(ListenState(on: true, words: "do"))
+        #expect(state.stripLine().kind == .speaking && state.ignored == nil)
+        state.brainListens(ListenState(on: true, ignored: String(repeating: "word ", count: 40)))
+        #expect(state.stripLine().text.count < 120)
+        state.brainListens(ListenState(on: true, heard: "100 plus 100"))
+        #expect(state.stripLine().kind == .heard)
+    }
+
+    /// A question back is not a finished job.
+    @Test func aQuestionIsNotATick() {
+        let state = on()
+        update(state, "1", "active")
+        state.taskUpdated(TaskUpdated(taskID: "1", state: "done", title: "Open the chat", notes: ["Which chat?"], asks: true))
+        #expect(state.stripLine() == StripLine(kind: .asks, text: "Which chat?"))
+        #expect(state.tasks[0].landed == false && state.finished?.asks == true)
+        update(state, "2", "active")
+        update(state, "2", "done")
+        #expect(state.stripLine().kind == .done && state.tasks[0].landed)
+    }
+
+    @Test func takingTheMouseIsSaidInWords() {
+        let state = on()
+        let s = ClientSession(config: SessionConfig())
+        state.session = s
+        state.wire(s)
+        update(state, "1", "active")
+        s.events.tookOver(true)
+        update(state, "1", "stopped")
+        #expect(state.stripLine() == StripLine(kind: .stopped, text: "Stopped: you moved the mouse. Say \u{201C}continue\u{201D} to go on."))
+        update(state, "2", "active")
+        update(state, "2", "stopped")
+        #expect(state.stripLine().text == "Stopped: Open Teams and read the chat")
+        state.session = nil
+    }
+
     @Test func aTypedJobShowsUntilItStarts() {
         let state = on()
         state.listening = false

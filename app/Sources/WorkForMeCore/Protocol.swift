@@ -255,14 +255,18 @@ public struct ListenState: Codable, Equatable, Sendable {
     /// What they have said so far: only to show, it may still change. With
     /// `speaking` false it is half a sentence that waits for the rest.
     public var words: String?
+    /// Words it took for talk that was not meant for it, so nothing was done.
+    public var ignored: String?
     public var error: String?
     public init(
-        on: Bool, heard: String? = nil, speaking: Bool? = nil, words: String? = nil, error: String? = nil
+        on: Bool, heard: String? = nil, speaking: Bool? = nil, words: String? = nil, ignored: String? = nil,
+        error: String? = nil
     ) {
         self.on = on
         self.heard = heard
         self.speaking = speaking
         self.words = words
+        self.ignored = ignored
         self.error = error
     }
 }
@@ -681,12 +685,16 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
     /// "user" when the user started it (typed, spoken, re-activated); "model"
     /// for a task the model added. Memory keeps only "user" tasks.
     public var origin: String?
-    public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil) {
+    /// It ended with a question to the user (its last note), not with a result.
+    public var asks: Bool?
+    public init(taskID: String, state: String, title: String, notes: [String]? = nil, origin: String? = nil,
+                asks: Bool? = nil) {
         self.task_id = taskID
         self.state = state
         self.title = title
         self.notes = notes
         self.origin = origin
+        self.asks = asks
     }
 
     public var startedByUser: Bool { origin == "user" }
@@ -709,6 +717,7 @@ public struct TaskUpdated: Codable, Equatable, Sendable {
             notes = nil
         }
         origin = try? c.decode(String.self, forKey: .origin)
+        asks = try? c.decode(Bool.self, forKey: .asks)
         routine = try? c.decode(RoutinePlan.self, forKey: .routine)
     }
 }

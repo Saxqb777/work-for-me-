@@ -53,9 +53,9 @@ public struct SessionConfig {
     public var speech: SpeechSettings?
     /// The OpenAI key for the optional cloud voice, read only when it is picked.
     public var speechKey: () -> String? = { nil }
-    /// Install the listen-only takeover tap. Drive always installs it; only
-    /// the app's `--self-test` (a dry run) turns it off, so the test never
-    /// asks for Input Monitoring.
+    /// Install the takeover tap. Drive always installs it; only the app's
+    /// `--self-test` (a dry run) turns it off, so the test never asks for a
+    /// permission.
     public var inputTap = true
     /// With capture off: send a plain gray frame twice a second instead of
     /// the screen. Only the app's `--self-test` uses it, with the scripted
@@ -102,6 +102,11 @@ public struct SessionEvents {
     public var listening: (ListenState) -> Void = { _ in }
     /// Everything was stopped from here (Esc twice, the overlay's Stop).
     public var stoppedEverything: () -> Void = {}
+    /// You took the mouse (true) or the keyboard (false), which stopped the job.
+    public var tookOver: (Bool) -> Void = { _ in }
+    /// The real mouse and keyboard are about to be used (true), or are free
+    /// again: windows of the app let clicks through meanwhile.
+    public var handsOn: (Bool) -> Void = { _ in }
     public var liveTranscript: (LiveTranscript) -> Void = { _ in }
     public var liveActivity: (LiveActivity) -> Void = { _ in }
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
@@ -134,8 +139,15 @@ public final class ClientSession {
         config.interruptsOnInput && !takeoverPending && !stopped &&
             (planning || busy || !executor.held.isEmpty)
     }
+    /// When the running job did its first thing (session clock); nil before.
+    private(set) var actedAt: Double?
+    /// The mouse or a scroll counts as taking over this long after that.
+    static let settleSeconds = 1.5
     var capturer: ScreenCapturer?
     var tap: UserInputTap?
+    /// Drive without a tap yet.
+    private var needsTap = false
+    private var hands = 0
     var history: FrameHistory
     var frames: [UInt32: Mapping] = [:]
     var latest: Mapping?
@@ -279,25 +291,13 @@ public final class ClientSession {
             self?.events.disconnected(why)
             self?.close()
         }
-        // Connect only after the takeover tap is installed in drive mode.
         if config.inputTap || config.mode == .drive {
-            let t = UserInputTap(clock: clock)
-            t.tolerance = config.takeoverTolerance
-            t.agentBusy = { [weak self] in self?.acceptsTakeover ?? false }
-            t.onDecision = { [weak self] d, _ in
-                DispatchQueue.main.async { self?.userInput(d) }
-            }
-            t.onEscape = { [weak self] in
-                DispatchQueue.main.async { self?.escapePressed() }
-            }
-            if !t.start() {
-                if config.mode == .drive {
-                    events.disconnected("Use my mouse needs Input Monitoring")
-                    return
-                }
+            // Without the tap you could not stop the real mouse by moving it, so
+            // it is not used until macOS allows one (`pump` asks again).
+            if !watchInput() {
+                needsTap = config.mode == .drive
                 events.log("input tap unavailable; user takeover detection is off")
             }
-            tap = t
         } else {
             events.log("input tap off for this session")
         }
@@ -313,12 +313,31 @@ public final class ClientSession {
         installCrashRelease()
     }
 
+    /// Watch the mouse and the keyboard, to stop when you take them.
+    private func watchInput() -> Bool {
+        let t = UserInputTap(clock: clock)
+        t.tolerance = config.takeoverTolerance
+        t.agentBusy = { [weak self] in self?.acceptsTakeover ?? false }
+        t.onDecision = { [weak self] d, input in
+            DispatchQueue.main.async { self?.touched(d, input) }
+        }
+        t.onEscape = { [weak self] in
+            DispatchQueue.main.async { self?.escapePressed() }
+        }
+        guard t.start() else { return false }
+        events.log(t.listensOnly ? "input tap: listens only" : "input tap: active, hands every event on")
+        needsTap = false
+        tap = t
+        return true
+    }
+
     public func close() {
         stopped = true
         connection.onEvent = nil
         connection.onOpen = nil
         connection.onClose = nil
         halt(nack: nil)
+        events.handsOn(false)
         appObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         appObservers.removeAll()
         wakeObservers.forEach { $0.center.removeObserver($0.token) }
@@ -1035,8 +1054,9 @@ public final class ClientSession {
             if let s = try? env.payload(SayEvent.self) { say(s.text) }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
-                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
+                if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: t.asks == true ? .waiting : .done) }
                 let started = t.state == "active" && runningTask != t.task_id
+                if started || (t.state != "active" && runningTask == t.task_id) { actedAt = nil }
                 if t.state == "active" { runningTask = t.task_id } else if runningTask == t.task_id { runningTask = nil }
                 pictures(now: started)
                 events.task(t)
@@ -1316,6 +1336,11 @@ public final class ClientSession {
             finish(cmd, ExecOutcome(ok: false, error: "mode_unavailable", via: "none"))
             return
         }
+        if needsTap, usesInput(cmd), !watchInput() {
+            finish(cmd, ExecOutcome(ok: false, error: Executor.noAccessibility, via: "none"))
+            return
+        }
+        if usesInput(cmd) { useHands(true) }
         let ticket = generation
         let mapping = cmd.frame_seq.flatMap { frames[$0] } ?? latest
         let parsed = CommandParser.parse(cmd.line, width: mapping?.shotW, height: mapping?.shotH)
@@ -1371,6 +1396,7 @@ public final class ClientSession {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
+            backend.stopped = { [weak self] in self?.generation != ticket }
             let out = backend.execute(command, mapping: mapping)
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
@@ -1410,6 +1436,29 @@ public final class ClientSession {
         }
     }
 
+    /// It moves the real mouse or types on the real keyboard.
+    private func usesInput(_ cmd: WireCommand) -> Bool {
+        guard cmd.mode == InputMode.drive.rawValue, let c = CommandParser.parse(cmd.line)?.command else { return false }
+        switch c {
+        case .open, .action, .copyRegion: return false
+        default: return c.isMutating
+        }
+    }
+
+    /// Clicks meant for another app must not land on a window of ours.
+    private func useHands(_ on: Bool) {
+        hands += 1
+        if on {
+            events.handsOn(true)
+            return
+        }
+        let mine = hands
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, self.hands == mine else { return }
+            self.events.handsOn(false)
+        }
+    }
+
     func commandResult(_ cmd: WireCommand, _ out: ExecOutcome) -> CommandResult {
         var obs = out.observedJSON
         if case .object(var o) = obs, !out.planned.isEmpty, config.mode == .dryRun {
@@ -1424,6 +1473,8 @@ public final class ClientSession {
         inFlight = nil
         busy = !queue.isEmpty
         lastRanCmd = cmd.cmd_id
+        if out.ok, actedAt == nil, CommandParser.parse(cmd.line)?.command?.isMutating == true { actedAt = clock.now() }
+        if usesInput(cmd) { useHands(false) }
         send(EventType.commandResults, CommandResults(results: [commandResult(cmd, out)]))
         // The local note may name another app: log and show it, never send it.
         // While the model may see Work For Me the pill can land in a frame, so
@@ -1439,6 +1490,27 @@ public final class ClientSession {
     }
 
     // MARK: - Stop paths
+
+    /// You touched the mouse or the keyboard while a job runs.
+    func touched(_ d: InputArbiter.Decision, _ input: ObservedInput) {
+        guard d == .interrupt else { return userInput(d) }
+        guard acceptsTakeover, takesOver(input) else { return }
+        userInput(d)
+        let escape = input.kind == .keyDown && input.keyCode == Keys.escapeKeyCode
+        if takeoverPending, !escape { events.tookOver(![.keyDown, .keyUp, .flagsChanged].contains(input.kind)) }
+    }
+
+    /// When a job starts you are often still moving the mouse or letting go of
+    /// a key, so until it has done something only Esc stops it, and the mouse
+    /// has to move a moment after that.
+    func takesOver(_ input: ObservedInput) -> Bool {
+        if input.kind == .keyDown, input.keyCode == Keys.escapeKeyCode { return true }
+        guard let actedAt else { return false }
+        switch input.kind {
+        case .mouseMove, .scroll: return input.time - actedAt >= Self.settleSeconds
+        default: return true
+        }
+    }
 
     func userInput(_ d: InputArbiter.Decision) {
         switch d {
@@ -1474,6 +1546,7 @@ public final class ClientSession {
         }
         inFlight = nil
         busy = false
+        useHands(false)
         generation = UUID()
         let released = work.sync {
             simulation.releaseAll()

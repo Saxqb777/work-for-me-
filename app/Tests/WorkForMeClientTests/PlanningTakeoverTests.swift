@@ -46,6 +46,45 @@ import Testing
         #expect(s.acceptsTakeover)
     }
 
+    /// You say the job and your hand is still on the mouse: that is not taking
+    /// over. Once it works in front of you, a move stops it, and it says why.
+    @MainActor @Test func onlyAMoveAfterItStartedWorkingStopsIt() {
+        var config = SessionConfig()
+        config.mode = .dryRun
+        config.captureEnabled = false
+        let s = ClientSession(config: config)
+        var took: [Bool] = []
+        s.events.tookOver = { took.append($0) }
+        func input(_ kind: ObservedInput.Kind, _ after: Double = 0, key: UInt16? = nil) -> ObservedInput {
+            ObservedInput(kind: kind, keyCode: key, time: (s.actedAt ?? 0) + after)
+        }
+        func start(_ id: String) {
+            s.handle(Envelope(type: EventType.taskUpdated, ts: 0, data: ["task_id": .string(id), "state": "active", "title": "t"]))
+            s.handle(Envelope(type: EventType.labelUpdated, ts: 0, data: ["label": "Working"]))
+        }
+        start("1")
+        for kind in [ObservedInput.Kind.mouseMove, .mouseDown, .keyDown, .scroll] { s.touched(.interrupt, input(kind, 99)) }
+        #expect(s.acceptsTakeover && took.isEmpty, "it has not done anything yet")
+        let c = WireCommand(cmdID: "c1", line: "press escape", mode: "dry-run")
+        s.inFlight = c
+        s.finish(c, ExecOutcome(ok: true, via: "dry-run"))
+        #expect(s.actedAt != nil)
+        s.touched(.interrupt, input(.mouseMove, 0.5))
+        #expect(s.acceptsTakeover, "the hand may still be moving")
+        s.touched(.interrupt, input(.mouseMove, 2))
+        #expect(!s.acceptsTakeover && took == [true])
+        s.touched(.interrupt, input(.mouseMove, 2.1))
+        #expect(took == [true], "said once")
+        // The next job starts over. Esc always stops it, without a word about the mouse.
+        s.handle(Envelope(type: EventType.taskUpdated, ts: 1, data: ["task_id": "1", "state": "stopped", "title": "t"]))
+        s.handle(Envelope(type: EventType.labelUpdated, ts: 1, data: ["label": "Listening"]))
+        #expect(s.actedAt == nil)
+        start("2")
+        #expect(s.acceptsTakeover)
+        s.touched(.interrupt, input(.keyDown, 0, key: Keys.escapeKeyCode))
+        #expect(!s.acceptsTakeover && took == [true])
+    }
+
     @MainActor @Test func typingDuringGuideBackgroundOrConfirmationDoesNotCancelTheTask() {
         for mode in InputMode.allCases {
             var config = SessionConfig()

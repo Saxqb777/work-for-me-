@@ -132,7 +132,7 @@ struct HistoryView: View {
 
     func row(_ t: TaskRecord) -> some View {
         HStack(spacing: 8) {
-            StepGlyph(status: t.state == "active" ? .active : t.landed ? .done : .failed)
+            JobMark(job: t)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1)
                 Text([t.started.formatted(date: .omitted, time: .shortened), t.cost.map(Spend.about)].compactMap { $0 }.joined(separator: " · "))

@@ -234,6 +234,8 @@ def failure_message(result) -> str:
         text = "Stopped: the same actions kept repeating without progress"
     elif result.status == "budget":
         text = "Stopped at today's spending cap. Raise it in Settings > Models"
+    elif result.summary in plain.NOT_ALLOWED.values():
+        text = result.summary
     elif result.status == "stopped":
         text = "Stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
     else:

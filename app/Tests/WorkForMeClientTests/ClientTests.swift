@@ -92,7 +92,7 @@ import Testing
         e.frontmostPID = { 42 }
         let typed = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { true }, axInsert: { nil },
                                       clickCenter: { Issue.record("no click needed"); return ExecOutcome(ok: true, via: "x") })
-        #expect(typed.ok && poster.log.contains { $0.0.kind == .unicode && $0.0.text == "Jev" })
+        #expect(typed.ok && poster.log.compactMap { $0.0.kind == .unicode ? $0.0.text : nil } == ["J", "e", "v"])
     }
 
     /// Private Drive: HID keys land on the frontmost app, so a focus change
@@ -262,7 +262,7 @@ import Testing
         let (e, poster) = privateDrive(front: { 42 })
         let out = e.execute(.type(text: "hello"), mapping: nil)
         #expect(out.ok && out.via == "pid-events")  // keys to the app's process, not HID
-        #expect(poster.log.contains { $0.0.kind == .unicode && $0.0.text == "hello" })
+        #expect(poster.log.compactMap { $0.0.kind == .unicode ? $0.0.text : nil }.joined() == "hello")
         // Keys go to the shared app's process, never the HID stream: a panel
         // that takes keyboard focus (Spotlight, the emoji picker) or a system
         // shortcut (a screenshot) never gets them.

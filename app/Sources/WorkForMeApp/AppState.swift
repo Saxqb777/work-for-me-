@@ -37,8 +37,11 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     /// other providers and in older records.
     var model: String?
     var cost: Double?
+    /// It ended with a question to you (its last note), not with a result.
+    var asks: Bool?
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
-    var landed: Bool { state == "done" }
+    /// The job happened. One that only asked something back did not.
+    var landed: Bool { state == "done" && asks != true }
 }
 
 /// A request waiting for the brain. A string literal is a typed request.
@@ -64,11 +67,12 @@ enum TaskBook {
             tasks[i].state = t.state
             tasks[i].title = t.title
             if let n = t.notes { tasks[i].notes = n }
+            tasks[i].asks = t.asks
             if t.state == "done" || t.state == "stopped" { tasks[i].ended = tasks[i].ended ?? now }
         } else {
             let ended: Date? = t.state == "done" || t.state == "stopped" ? now : nil
             tasks.insert(TaskRecord(id: UUID().uuidString, run: key, title: t.title, state: t.state, started: now, ended: ended,
-                                    mode: mode, notes: t.notes ?? []), at: 0)
+                                    mode: mode, notes: t.notes ?? [], asks: t.asks), at: 0)
         }
         tasks = retainingHistory(tasks, session: session)
     }
@@ -171,7 +175,14 @@ final class AppState: ObservableObject {
     @Published var brainURL: String { didSet { defaults.set(brainURL, forKey: "brainURL") } }
     @Published var provider: String { didSet { defaults.set(provider, forKey: "provider") } }
     @Published var model: String { didSet { defaults.set(model, forKey: "model") } }
-    @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
+    @Published var driveConsent: Bool {
+        didSet {
+            defaults.set(driveConsent, forKey: "driveConsent")
+            guard driveConsent != oldValue else { return }
+            if !driveConsent, mode == .drive { mode = .background }
+            if driveConsent, mode == .background { mode = .drive }
+        }
+    }
     /// Ask before sending, deleting, paying or entering credentials (default
     /// on). Off: Work For Me never asks. Sent to the brain in session.create.
     @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
@@ -270,7 +281,7 @@ final class AppState: ObservableObject {
     @Published var voiceLocal: Bool { didSet { defaults.set(voiceLocal, forKey: "voiceLocal") } }
     /// Spoken language, ISO 639-1 ("" = detect).
     @Published var voiceLanguage: String { didSet { defaults.set(voiceLanguage, forKey: "voiceLanguage") } }
-    /// How much pointer motion counts as "you took control" in Drive and Dry-run.
+    /// How much a move of the mouse has to be to stop a job.
     @Published var pointerTolerance: PointerTolerance {
         didSet {
             defaults.set(pointerTolerance.rawValue, forKey: "pointerTolerance")
@@ -368,6 +379,12 @@ final class AppState: ObservableObject {
     /// may still change. Never saved.
     @Published var speaking = false
     @Published var words: String?
+    /// The last words it took as not meant for it, for a few seconds: it says
+    /// so, and "do it" still does them.
+    @Published var ignored: String?
+    private var ignoredCount = 0
+    /// How you stopped the last job by taking over, in words.
+    @Published var tookOver: String?
     /// The job that just ended, for the small bar to say so.
     @Published var finished: TaskRecord?
     @Published var live = false
@@ -468,7 +485,16 @@ final class AppState: ObservableObject {
         } else {
             companion = CompanionSettings.load(from: d)
         }
-        mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .background
+        if !d.bool(forKey: "worksInFront") {
+            // Working in front of you, with the mouse, became the everyday way:
+            // a Mac still on the old one moves once. Any other choice stays.
+            d.set(true, forKey: "worksInFront")
+            d.set(true, forKey: "driveConsent")
+            if (d.string(forKey: "mode") ?? InputMode.background.rawValue) == InputMode.background.rawValue {
+                d.set(InputMode.drive.rawValue, forKey: "mode")
+            }
+        }
+        mode = InputMode(rawValue: d.string(forKey: "mode") ?? "") ?? .drive
         brainURL = d.string(forKey: "brainURL") ?? WorkForMe.defaultBrainURL
         provider = d.string(forKey: "provider") ?? "Anthropic"
         model = d.string(forKey: "model") ?? BrainLaunch.provider(named: "Anthropic").defaultModel
@@ -498,7 +524,7 @@ final class AppState: ObservableObject {
         voiceEngine = SpeechSettings.Engine(rawValue: d.string(forKey: "voiceEngine") ?? "") ?? .system  // cloud is opt-in
         voiceName = d.string(forKey: "voiceName") ?? ""
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
-        pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
+        pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .assistive
         tasks = HistoryStore.load()
         // Before the set existed a plain flag was stored. An old `true`
         // counts as accepted for the current recipients (Live off): turning
@@ -895,6 +921,12 @@ final class AppState: ObservableObject {
             guard let self, let s, self.session === s else { return }
             self.closeSwitch()  // Esc twice: off too
         }
+        s.events.tookOver = { [weak self, weak s] mouse in
+            guard let self, let s, self.session === s else { return }
+            let how = mouse ? "Stopped: you moved the mouse." : "Stopped: you used the keyboard."
+            self.tookOver = self.listening ? how + " Say \u{201C}continue\u{201D} to go on." : how
+        }
+        s.events.handsOn = { [weak self] on in self?.letClicksThrough(on) }
         s.events.disconnected = { [weak self, weak s] why in
             // A session we closed on purpose (reconnect, demo) reports late; ignore it.
             guard let self, let s, self.session === s else { return }
@@ -939,6 +971,24 @@ final class AppState: ObservableObject {
             self.spendUpdated(spent)
         }
         s.events.log = { NSLog("Work For Me: %@", $0) }
+    }
+
+    private var letThrough: [NSWindow] = []
+
+    /// While a job uses the real mouse, a click must never land on a window of
+    /// the app: the model does not see those, so it means what is under them.
+    func letClicksThrough(_ on: Bool) {
+        if on {
+            let ours = NSApplication.shared.windows.filter {
+                $0.isVisible && !$0.ignoresMouseEvents && ($0 is ReceiptPanel || $0.styleMask.contains(.titled))
+            }
+            letThrough += ours
+        }
+        for w in letThrough {
+            w.ignoresMouseEvents = on
+            OwnWindows.set(w.windowNumber, ignoresMouseEvents: on)
+        }
+        if !on { letThrough = [] }
     }
 
     /// `replay`: History's "Replay in Dry-run". The title may have been written
@@ -1129,6 +1179,7 @@ final class AppState: ObservableObject {
         heard = nil
         speaking = false
         words = nil
+        ignored = nil
         mic.stop()
     }
 
@@ -1143,9 +1194,20 @@ final class AppState: ObservableObject {
         } else if let w = l.words, !w.isEmpty {
             words = w
         }
+        if let w = words, !w.isEmpty { ignored = nil }
+        if let past = l.ignored, !past.isEmpty {
+            words = nil
+            ignored = past
+            ignoredCount += 1
+            let mine = ignoredCount
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                if self?.ignoredCount == mine { self?.ignored = nil }
+            }
+        }
         if let said = l.heard, !said.isEmpty {
             heard = said
             words = nil
+            ignored = nil
             finished = nil
             answerSeen = true  // you went on: the last answer is read
         }
@@ -1238,6 +1300,7 @@ final class AppState: ObservableObject {
         guard current == nil else { return }
         finished = nil
         heard = nil
+        tookOver = nil
     }
 
     /// The companion says it in a few words (40 characters at most), the
@@ -1341,7 +1404,10 @@ final class AppState: ObservableObject {
             if answerIsProblem, let now = current?.id, now != before { answer = nil }
             if let now = current {
                 finished = nil
-                if now.id != before { answerSeen = true }
+                if now.id != before {
+                    answerSeen = true
+                    tookOver = nil
+                }
             } else if let before {
                 finished = tasks.first { $0.id == before }
                 heard = nil

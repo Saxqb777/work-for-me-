@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 import WorkForMeCore
 
-/// Listen-only CGEventTap: tells the session when the user touches the mouse
-/// or keyboard (stop, NACK) and when Esc is pressed twice (stop everything).
+/// CGEventTap: tells the session when the user touches the mouse or keyboard
+/// (stop, NACK) and when Esc is pressed twice (stop everything).
 /// It never modifies or blocks events. Events Work For Me posts carry
 /// `WorkForMe.eventTag` and are ignored.
 public final class UserInputTap {
@@ -15,6 +15,8 @@ public final class UserInputTap {
     public private(set) var arbiter = InputArbiter()
     public private(set) var error: String?
     let clock: SessionClock
+    /// The kind of tap macOS gave: one that only listens, unless it refused.
+    public private(set) var listensOnly = true
     var tap: CFMachPort?
     var source: CFRunLoopSource?
 
@@ -87,12 +89,21 @@ public final class UserInputTap {
             }
             return Unmanaged.passUnretained(event)
         }
-        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-                                        eventsOfInterest: Self.mask, callback: cb, userInfo: ref)
-        else {
-            error = "cannot create the input tap (grant Accessibility or Input Monitoring)"
+        func make(_ options: CGEventTapOptions) -> CFMachPort? {
+            CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: options,
+                              eventsOfInterest: Self.mask, callback: cb, userInfo: ref)
+        }
+        // A tap that only listens may want Input Monitoring as well; one that
+        // could change events needs Accessibility alone, which acting needs
+        // anyway. This one hands every event on as it came.
+        var made = make(.listenOnly)
+        listensOnly = made != nil
+        if made == nil { made = make(.defaultTap) }
+        guard let t = made else {
+            error = "cannot create the input tap (grant Accessibility)"
             return false
         }
+        error = nil
         tap = t
         source = CFMachPortCreateRunLoopSource(nil, t, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)

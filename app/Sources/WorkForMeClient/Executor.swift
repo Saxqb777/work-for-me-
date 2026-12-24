@@ -199,8 +199,21 @@ public final class Executor {
     static func isKey(_ e: OSEvent) -> Bool { e.kind == .keyDown || e.kind == .keyUp || e.kind == .unicode }
     static let keysOffTarget = "target_not_front: the shared app is not in front; keys would reach another app"
     static let targetChanged = "target_changed: the shared app left the front while typing; stopped and released held keys"
+    /// macOS does not let the app use the mouse and the keyboard yet.
+    public static let noAccessibility = "no_accessibility"
     /// How long drive mode waits for the target to come forward after a click.
     public var frontmostWait: Double = 0.5
+    /// How long drive mode waits for what it opened to be in front.
+    public var openWait: Double = 6
+    /// Brings an app forward that opened behind the others. Replaceable in tests.
+    public var bringForward: (pid_t) -> Void = { pid in
+        _ = AXNode.application(pid: pid).set("AXFrontmost", kCFBooleanTrue)
+        _ = NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+    /// The command was stopped while it waits. Set by the session.
+    public var stopped: () -> Bool = { false }
+    /// An app's name as you know it. Replaceable in tests.
+    public var appName: (pid_t) -> String? = { NSRunningApplication(processIdentifier: $0)?.localizedName }
     /// How long `axType` polls `AXValue` after an AX write returns success, so
     /// asynchronous AX trees (Chromium/Electron `contenteditable`) settle before
     /// falling back to key events (which would otherwise insert a duplicate copy).
@@ -342,6 +355,8 @@ public final class Executor {
                                    postedAt: t, planned: planned, cursor: cursor)
             } catch let refused as RefusedKeys {
                 return ExecOutcome(ok: false, error: refused.message, via: "none", planned: planned, cursor: cursor)
+            } catch PostError.noPostAccess {
+                return ExecOutcome(ok: false, error: Self.noAccessibility, via: "none", planned: planned, cursor: cursor)
             } catch {
                 return ExecOutcome(ok: false, error: "\(error)", via: "hid-events", planned: planned, cursor: cursor)
             }
@@ -726,7 +741,9 @@ public final class Executor {
                 done.signal()
             }
         }
-        if done.wait(timeout: .now() + 5) == .timedOut { return "open_timeout" }
+        // In front, the wait for a slow app goes on, and a stop ends that
+        // one at once (`cameForward`).
+        if done.wait(timeout: .now() + (activate ? 1.5 : 5)) == .timedOut { return activate ? nil : "open_timeout" }
         return failed ? "open_failed" : nil
     }
 
@@ -809,11 +826,35 @@ public final class Executor {
             }
         }
         var observed = ["open": kind]
-        if mode == .drive, case .app(let path) = target, let pid = runningPID(path),
-           let app = NSRunningApplication(processIdentifier: pid), app.bundleURL?.path == path {
-            observed["opened_app"] = app.localizedName
+        if mode == .drive {
+            switch target {
+            case .app(let path): observed["opened_app"] = cameForward(path)
+            case .link(let url, let browser): observed["opened_app"] = cameForward((browser ?? defaultHandler(url))?.path)
+            case .folder: observed["opened_app"] = cameForward(Self.finderPath)
+            }
         }
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: observed)
+    }
+
+    static let finderPath = "/System/Library/CoreServices/Finder.app"
+
+    /// Drive: waits until the app at `path` is the one in front and gives its
+    /// name, or nil when it never came: opened is only what you can see.
+    func cameForward(_ path: String?) -> String? {
+        guard let path else { return nil }
+        let start = Date()
+        var pushed = false
+        while true {
+            let pid = runningPID(path)
+            if let pid, frontmostPID() == pid { return appName(pid) }
+            let waited = Date().timeIntervalSince(start)
+            if waited >= openWait || stopped() { return nil }
+            if !pushed, waited >= min(0.5, openWait / 2), let pid {
+                pushed = true
+                bringForward(pid)
+            }
+            usleep(20_000)
+        }
     }
 
     // MARK: - copy X Y W H

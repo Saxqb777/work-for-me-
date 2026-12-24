@@ -98,6 +98,18 @@ public final class CGEventPoster: EventPoster {
 
     private var downStrokes: [String: KeyStroke] = [:]
 
+    /// Between two characters: some apps drop keys that come all at once.
+    static let betweenKeys: useconds_t = 2_000
+
+    /// The key that types this one character, alone or with Shift; nil when it
+    /// takes more than that (then the character goes out without a key).
+    static func plainStroke(_ text: String, find: (String) -> KeyStroke? = { KeyboardLayout.shared.stroke(for: $0) }) -> KeyStroke? {
+        guard text.count == 1, let ch = text.first, !ch.isNewline, ch != "\t", let key = find(text) else { return nil }
+        let shift = Keys.modifierFlags["shift"] ?? 0
+        guard key.flags & ~shift == 0 else { return nil }
+        return ch.isUppercase ? KeyStroke(code: key.code, flags: shift) : key
+    }
+
     public func post(_ e: OSEvent, to target: PostTarget) throws {
         let point = (e.x != nil && e.y != nil) ? CGPoint(x: e.x!, y: e.y!) : currentPoint(target)
         switch e.kind {
@@ -138,15 +150,20 @@ public final class CGEventPoster: EventPoster {
             deliver(ev, target)
             downStrokes[key] = e.kind == .keyDown ? stroke : nil
         case .unicode:
-            let units = Array((e.text ?? "").utf16)
+            let text = e.text ?? ""
+            let units = Array(text.utf16)
+            // One character goes out on the key that types it, for apps that
+            // look at the key and not at the text it carries.
+            let stroke = Self.plainStroke(text) ?? KeyStroke(code: 0)
             for down in [true, false] {
-                guard let ev = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
+                guard let ev = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(stroke.code), keyDown: down) else {
                     throw PostError.createFailed("unicode")
                 }
                 units.withUnsafeBufferPointer { ev.keyboardSetUnicodeString(stringLength: units.count, unicodeString: $0.baseAddress) }
-                tag(ev, flags: e.flags)
+                tag(ev, flags: e.flags | stroke.flags)
                 deliver(ev, target)
             }
+            if text.count == 1 { usleep(Self.betweenKeys) }
         case .scroll:
             guard let ev = CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(e.dy), wheel2: Int32(e.dx), wheel3: 0) else {
                 throw PostError.createFailed("scroll")

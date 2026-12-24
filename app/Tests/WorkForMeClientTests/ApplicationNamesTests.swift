@@ -85,6 +85,39 @@ import Testing
         #expect(ApplicationNames.installed("Gamma", directories: [one.path, two.path]) == nil)
     }
 
+    /// "Open Chrome", "open Teams", "open VS Code": what people say.
+    @Test func whatPeopleCallAnApp() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let chrome = try writeApp(in: dir, file: "Google Chrome")
+        let teams = try writeApp(in: dir, file: "Microsoft Teams")
+        let code = try writeApp(in: dir, file: "Visual Studio Code")
+        try writeApp(in: dir, file: "Chrome Remote Desktop Host")
+        func resolve(_ name: String) -> String? { path(ApplicationNames.installed(name, directories: [dir.path])) }
+        #expect(resolve("Chrome") == real(chrome))
+        #expect(resolve("teams") == real(teams))
+        #expect(resolve("VS Code") == real(code))
+        #expect(resolve("Remote") == nil)
+        // An app with exactly that name comes first.
+        let own = try writeApp(in: dir, file: "Chrome")
+        #expect(resolve("Chrome") == real(own))
+    }
+
+    /// Reading every translated name of every app took 20 seconds on a real
+    /// Mac: it stops in time, and names that need none are not slowed by it.
+    @Test func translatedNamesAreReadLastAndOnlyForAMoment() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let own = try writeApp(in: dir, file: "Alpha")
+        let other = try writeApp(in: dir, file: "Beta", localized: "Bêta")
+        func resolve(_ name: String, _ patience: Double) -> String? {
+            path(ApplicationNames.installed(name, directories: [dir.path], patience: patience))
+        }
+        #expect(resolve("Bêta", 5) == real(other))
+        #expect(resolve("Bêta", -1) == nil)
+        #expect(resolve("Alpha", -1) == real(own))
+    }
+
     // MARK: - Private mode: only the shared app opens, whatever name is used
 
     private func executor(target: String, dir: URL, mode: InputMode = .dryRun) -> (Executor, () -> [OpenTarget]) {
@@ -93,6 +126,7 @@ import Testing
         var opened: [OpenTarget] = []
         ex.performOpen = { target, _ in opened.append(target); return nil }
         ex.runningPID = { _ in nil }
+        ex.openWait = 0
         return (ex, { opened })
     }
 
@@ -157,6 +191,7 @@ import Testing
             var opened: [OpenTarget] = []
             ex.performOpen = { target, _ in opened.append(target); return nil }
             ex.runningPID = { _ in nil }
+            ex.openWait = 0
             #expect(ex.open("Autre").ok)
             #expect(ex.targetApp == nil)
             #expect(opened.map(path) == (mode == .dryRun ? [] : [real(other)]))
