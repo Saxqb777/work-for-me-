@@ -189,7 +189,9 @@ import Testing
         let (s, _) = session()
         s.startCapture()
         let first = try #require(s.capturer)
+        // The session's clock starts at 0: the last picture came a minute before now.
         s.captureStarted = s.clock.now() - 60
+        s.lastFrameAt = s.captureStarted
         s.checkPictures()
         #expect(s.capturer === first && s.capturing, "asleep: no picture is missed")
         s.setListening(true)
