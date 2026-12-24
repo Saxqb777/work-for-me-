@@ -343,6 +343,8 @@ final class AppState: ObservableObject {
     /// The card holds what went wrong (an error, a lost connection), not an
     /// answer: it says so and offers no Insert.
     @Published var answerIsProblem = false
+    /// You put it away: the small bar no longer shows it, the receipt does.
+    @Published var answerSeen = false
     /// Tries the brain again by itself after the connection drops.
     let reconnectPolicy = ReconnectPolicy()
     /// The try in progress after a drop; 0 when connected or not recovering.
@@ -360,8 +362,14 @@ final class AppState: ObservableObject {
     /// The switch. On: the microphone is open and what you say gets done,
     /// until it is off again. Never saved: the app always starts with it off.
     @Published var listening = false
-    /// The words it last acted on, while the switch is on.
+    /// The words it last acted on, said or typed, until that job ends.
     @Published var heard: String?
+    /// Someone is talking, and what they have said so far: only to show, it
+    /// may still change. Never saved.
+    @Published var speaking = false
+    @Published var words: String?
+    /// The job that just ended, for the small bar to say so.
+    @Published var finished: TaskRecord?
     @Published var live = false
     @Published var liveDetail: String?
     /// The model that transcribes on this Mac (LocalSpeechModel id); "" = in the cloud.
@@ -424,6 +432,12 @@ final class AppState: ObservableObject {
     /// On was sent and not answered yet: an "off" that comes first answers
     /// the switch as it was before.
     private var awaitingOn = false
+    /// The brain said that it listens.
+    var brainIsListening: Bool { listening && !awaitingOn && status == .connected }
+    /// "Check my Mac" is running: its jobs are not remembered as yours.
+    var checking = false
+    /// Opens the check's window (set by the app delegate).
+    var openCheck: () -> Void = {}
     private var lastToggle = Date.distantPast
     /// The screen went dark during a job: off once the job is over.
     private var offAfterJob = false
@@ -933,6 +947,8 @@ final class AppState: ObservableObject {
     func ask(_ text: String, replay: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        finished = nil
+        heard = t  // the small bar shows it until the job starts
         if let session, status == .connected, disclosureAccepted {
             session.sendText(t, replay: replay)  // also resumes input after a stop
         } else {
@@ -1063,6 +1079,7 @@ final class AppState: ObservableObject {
             return
         }
         heard = nil
+        finished = nil
         listening = true
         if answerIsProblem { answer = nil }  // what went wrong before is over
         overlay.model.set(state: .listening)
@@ -1109,6 +1126,8 @@ final class AppState: ObservableObject {
         guard listening else { return }
         listening = false
         heard = nil
+        speaking = false
+        words = nil
         mic.stop()
     }
 
@@ -1116,7 +1135,18 @@ final class AppState: ObservableObject {
     /// after "go to sleep", or with the reason it cannot listen.
     func brainListens(_ l: ListenState) {
         guard listening else { return }
-        if let words = l.heard, !words.isEmpty { heard = words }
+        if let s = l.speaking {
+            speaking = s
+            // Half a sentence stays until the rest comes; anything else is over.
+            if !s { words = l.words.flatMap { $0.isEmpty ? nil : $0 } }
+        } else if let w = l.words, !w.isEmpty {
+            words = w
+        }
+        if let said = l.heard, !said.isEmpty {
+            heard = said
+            words = nil
+            finished = nil
+        }
         if l.on {
             awaitingOn = false
             return
@@ -1185,6 +1215,7 @@ final class AppState: ObservableObject {
     func showAnswer(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, forcedMode == nil else { return }  // the first-run dry run shows its own result
+        answerSeen = false
         answer = t
         answerNote = nil
         answerIsProblem = false
@@ -1194,9 +1225,17 @@ final class AppState: ObservableObject {
     func showProblem(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        answerSeen = false
         answer = t
         answerNote = nil
         answerIsProblem = true
+    }
+
+    /// The small bar went away: what it said about the last job is over.
+    func slipIsAway() {
+        guard current == nil else { return }
+        finished = nil
+        heard = nil
     }
 
     /// The companion says it in a few words (40 characters at most), the
@@ -1298,10 +1337,16 @@ final class AppState: ObservableObject {
         defer {
             // What went wrong before the new job is over; an answer stays until you close it.
             if answerIsProblem, let now = current?.id, now != before { answer = nil }
+            if current != nil {
+                finished = nil
+            } else if let before {
+                finished = tasks.first { $0.id == before }
+                heard = nil
+            }
         }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
-        if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
+        if !checking, MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
            rememberedTaskIDs.insert(t.task_id).inserted {
             remember(task: t.title)
         }

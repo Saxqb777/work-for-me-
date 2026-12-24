@@ -75,6 +75,14 @@ enum Shots {
                 state.keyIsSaved = { _ in false }
             }
             w = transparentWindow(ReceiptView(state: state))
+        case _ where name.hasPrefix("strip-"):
+            sampleStrip(String(name.dropFirst("strip-".count)), state)
+            w = transparentWindow(StripView(state: state).slipMargins())
+        case "check", "check-done", "check-trouble":
+            w = NSWindow(contentViewController: NSHostingController(rootView: MacCheckSample(name: name)))
+            w.styleMask = [.titled, .closable]
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
         case "bar":
             state.draft = "open chat, get the Q3 deck, ask Claude to sum it up"
             w = transparentWindow(CommandBarView(state: state))
@@ -123,6 +131,45 @@ enum Shots {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { exit(0) }
         app.run()
+    }
+
+    /// The small bar in each of its states.
+    static func sampleStrip(_ name: String, _ state: AppState) {
+        var job = state.tasks[0]
+        state.listening = true
+        state.label = .listening
+        if !["job", "words-job", "ok"].contains(name) { state.tasks.removeFirst() }
+        switch name {
+        case "off":
+            state.listening = false
+            state.label = .idle
+        case "words":  // while you talk
+            state.speaking = true
+            state.words = "open Teams and download the Q3 deck and give it"
+        case "words-long":
+            state.speaking = true
+            state.words = "open Teams and download the Q3 deck and give it to Claude and tell it to sum it up in five bullets and then mail it to"
+        case "job", "words-job":
+            state.label = .working
+            state.tasks[0].steps[2].status = .active
+            if name == "words-job" {
+                state.speaking = true
+                state.words = "and tell it to keep it short"
+            }
+        case "ok":
+            state.overlay.model.requestConfirm(id: "shot", summary: "Send to Claude: \u{201C}Summarize this deck in 5 bullets\u{201D}",
+                                               countdown: 60)
+        case "done":
+            job.state = "done"
+            job.steps.append(Step(id: "c9", line: "done \"Claude has the deck and is writing\"", text: "Claude has the deck and is writing", status: .done))
+            state.finished = job
+        case "answer":
+            state.showAnswer("The Q3 deck has 14 slides. Sales are up 8 percent on last quarter, and Sam needs the final numbers by Thursday at noon, "
+                             + "so check slide 9 before you send it.")
+        case "problem":
+            state.showProblem("Claude refused the key. Check it in Settings > Models.")
+        default: break  // on, nothing said yet
+        }
     }
 
     /// A borderless, clear window around a view that draws its own paper and shadow.
@@ -222,6 +269,26 @@ enum Shots {
         s.tasks = [current, t1, t2, t3, t4]
         s.spendUpdated(SpendUpdated(today: 0.42, cap: 5))
         return s
+    }
+}
+
+/// The check's window with made-up times.
+struct MacCheckSample: View {
+    let name: String
+    var body: some View {
+        let facts = ["MacBookPro17,1 \u{00B7} Apple M1 \u{00B7} 16 GB", "macOS 26.2 \u{00B7} Work For Me 0.2.0 \u{00B7} Claude auto"]
+        let good: [MacCheck.Outcome] = [.ok(), .ok(0.2), .ok(), .ok(0.7, "After the last word."), .ok(1.1, "After the last word."),
+                                        .ok(2.9, "Claude Haiku, 1 step"), .ok(7.4, "Claude Sonnet, 3 steps")]
+        let bad: [MacCheck.Outcome] = [.ok(), .ok(0.3), .ok(8.2, "It was off and started now."), .ok(0.9, "After the last word."),
+                                       .ok(1.4, "After the last word."), .failed("Claude refused the key. Check it in Settings > Models.", 1.2),
+                                       .skipped("Claude has to answer first.")]
+        let running = name == "check"
+        let rows = MacCheck.Item.allCases.enumerated().map { i, item in
+            MacCheck.Row(item: item, running: running && i == 5, outcome: running && i > 4 ? nil : (name == "check-trouble" ? bad : good)[i])
+        }
+        MacCheckView(check: MacCheck(rows: rows, running: running,
+                                     perStep: name == "check-done" ? "One Claude step: 2.4 s. Thinking 1.8 s, checking 0.3 s, looking 0.2 s, pressing 0.1 s." : nil,
+                                     cost: name == "check-done" ? 0.016 : nil, facts: facts))
     }
 }
 

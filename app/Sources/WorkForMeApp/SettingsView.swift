@@ -132,6 +132,10 @@ struct SettingsView: View {
                     Button("Run onboarding again") { state.runOnboarding() }
                         .accessibilityHint("Opens the first-run setup from the start. Your settings and consent stay.")
                 }
+                LabeledContent("Is it quick here?") {
+                    Button("Check my Mac\u{2026}") { state.openCheck() }
+                        .accessibilityHint("Runs a few small real jobs and shows how long each takes")
+                }
             }
         }
     }

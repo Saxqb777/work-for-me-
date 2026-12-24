@@ -23,6 +23,21 @@ import Testing
         #expect(may(.heard) && may(.answer), "no job: the next word opens it")
     }
 
+    /// People talk near the Mac: the X keeps their words away until something
+    /// said is acted on. A click somewhere else does not.
+    @Test func theXKeepsMereTalkAway() {
+        var m = ReceiptManners()
+        #expect(m.opens(for: .words))
+        m.closed(jobRunning: false)
+        #expect(m.opens(for: .words), "only clicked elsewhere")
+        m.closed(jobRunning: false, byX: true)
+        #expect(!m.opens(for: .words))
+        #expect(m.opens(for: .heard) && m.opens(for: .words))
+        m.closed(jobRunning: true, byX: true)
+        #expect(!m.opens(for: .words), "put away for this job")
+        #expect(m.opens(for: .finished) && m.opens(for: .words))
+    }
+
     @Test func whatWentWrongStaysLongEnoughToRead() {
         #expect(ReceiptManners.readingTime("Too long") == 8)
         #expect(ReceiptManners.readingTime(String(repeating: "word ", count: 34)) > 12)
@@ -51,7 +66,7 @@ import Testing
         let (state, r) = receipt()
         state.tasks = [job("active")]
         await wait { r.isVisible }
-        #expect(r.isVisible, "a new job shows itself")
+        #expect(r.isVisible && !r.isOpen, "a new job shows its first line only")
         r.close(done: true)
         #expect(!r.isVisible && state.current != nil, "the job goes on")
         r.show(for: .heard)
@@ -68,6 +83,50 @@ import Testing
         await wait { r.isVisible }
         #expect(r.isVisible, "finished: it says so")
         r.close()
+    }
+
+    /// Only a click opens all of it, and a click elsewhere folds it back
+    /// while the job runs.
+    @Test func theBarOpensOnAClickAndFoldsBack() async {
+        let (state, r) = receipt()
+        state.tasks = [job("active")]
+        await wait { r.isVisible }
+        r.pin()  // what a click on the bar does
+        #expect(r.isOpen)
+        r.stepAside()
+        #expect(r.isVisible && !r.isOpen, "the job still runs: the bar stays")
+        r.stepAside()
+        #expect(r.isVisible && !r.isOpen, "clicking around while it works leaves the bar alone")
+        r.pin()
+        state.tasks = [job("done")]
+        r.hideSoon(after: 0)
+        await moment()
+        #expect(r.isOpen, "you opened it: it stays")
+        r.stepAside()
+        #expect(!r.isVisible)
+        r.show(for: .heard)
+        #expect(r.isVisible && !r.isOpen, "next time only the bar again")
+        r.close()
+    }
+
+    @Test func yourWordsShowWhileYouTalkAndGoAgain() async {
+        let (state, r) = receipt()
+        state.listening = true
+        state.brainListens(ListenState(on: true, speaking: true))
+        await moment()
+        #expect(!r.isVisible, "a sound alone shows nothing")
+        state.brainListens(ListenState(on: true, words: "Open Teams and"))
+        await wait { r.isVisible }
+        #expect(r.isVisible && state.stripLine() == StripLine(kind: .speaking, text: "Open Teams and"))
+        r.stepAside()
+        #expect(r.isVisible, "a click elsewhere does not cut you off")
+        r.hideSoon(after: 0)
+        await moment()
+        #expect(r.isVisible, "nor does time")
+        state.brainListens(ListenState(on: true, speaking: false))
+        #expect(state.words == nil && state.heard == nil)
+        await wait { !r.isVisible }
+        #expect(!r.isVisible, "it led to nothing")
     }
 
     @Test func theXClosesAnAnswerForGood() async {

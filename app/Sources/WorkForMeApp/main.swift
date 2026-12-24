@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState.shared
     var statusItem: NSStatusItem?
     var windows: [String: NSWindow] = [:]
+    private var check: MacCheck?
+    private var checkClosed: NSObjectProtocol?
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
@@ -100,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.openCommandBox()
         }
         bar.submitted = { [weak self] in
-            // The job prints on the receipt; while the brain starts, it says so there.
+            // The small bar follows the job; while the brain starts, it says so there.
             self?.receipt.show(for: .asked)
             self?.receipt.hideSoon(after: 12)
         }
@@ -119,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Published emits before the properties are set.
                 DispatchQueue.main.async { self?.refreshIndicator() }
             }
-        // On, off, and what it hears show on the receipt for a moment; it
+        // On, off, and what it acts on show on the small bar for a moment; it
         // never takes the keyboard from the app you are in.
         listeningObserver = state.$listening.removeDuplicates().dropFirst().map { ($0 ? 6.0 : 2.5, ReceiptManners.Reason.asked) }
             .merge(with: state.$heard.compactMap { $0 }.map { _ in (6.0, ReceiptManners.Reason.heard) })
@@ -137,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
+        state.openCheck = { [weak self] in self?.openCheck() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
@@ -144,8 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.modelOffer != nil { state.checkChatGPTPlan() }
         if state.onboarded {
             state.connect()
-            // A new version starts without the permissions of the old one:
-            // macOS ties them to the build. Say so instead of failing at the first job.
+            // A permission is off (switched off by hand, or an older version
+            // asked for it). Say so instead of failing at the first job.
             if !PermissionsModel.canWork { show("onboarding", from: .permissions) }
         } else {
             show("onboarding")
@@ -269,7 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func statusClicked() {
         guard let b = statusItem?.button else { return }
         if let e = NSApp.currentEvent, e.type == .rightMouseUp || e.modifierFlags.contains(.control) {
-            receipt.close()
+            receipt.stepAside()
             statusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.height + 4), in: b)
             return
         }
@@ -309,12 +312,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settings.target = self
         m.addItem(settings)
+        let check = NSMenuItem(title: "Check My Mac…", action: #selector(openCheckWindow), keyEquivalent: "")
+        check.target = self
+        m.addItem(check)
         m.addItem(.separator())
         m.addItem(withTitle: "Quit Work For Me", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
 
     @objc func openSettingsWindow() { openJobs(.settings) }
+    @objc func openCheckWindow() { openCheck() }
     @objc func openJobsWindow() { openJobs(.jobs) }
     @objc func newJobAction() { openCommandBox() }
     @objc func switchAction() { toggleSwitch() }
@@ -330,6 +337,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let w = JobsWindow.make(state: state, selection: jobsTab)
             w.center()
             windows["jobs"] = w
+            return w
+        }()
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// "Check my Mac": a few small real jobs and how long each takes.
+    func openCheck() {
+        receipt.close()
+        windows["jobs"]?.orderOut(nil)
+        let w = windows["check"] ?? {
+            let c = MacCheck(work: RealMacCheck(state: state), facts: MacFacts.lines(model: "\(state.provider) \(state.model)"))
+            let state = state
+            let w = NSWindow(contentViewController: NSHostingController(rootView: MacCheckView(check: c, busy: {
+                if !state.disclosureAccepted { return "Finish the setup first." }
+                if state.live { return "Live is on. Switch it off first." }
+                return state.current != nil ? "A job is running. Check when it is done." : nil
+            })))
+            w.styleMask = [.titled, .closable]
+            w.title = "Check my Mac"
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.isReleasedWhenClosed = false
+            w.center()
+            c.ended = { [weak self, weak w] in
+                guard let w, w.isVisible else { return }
+                self?.receipt.close()
+                w.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            // Closed in the middle: it stops, and puts back what it changed.
+            checkClosed = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak c] _ in
+                MainActor.assumeIsolated { c?.stop() }
+            }
+            check = c
+            windows["check"] = w
             return w
         }()
         w.makeKeyAndOrderFront(nil)

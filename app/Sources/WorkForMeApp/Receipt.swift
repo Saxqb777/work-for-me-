@@ -6,7 +6,8 @@ import SwiftUI
 
 /// The job receipt: a slip that hangs from the menu-bar icon and prints each
 /// step as it happens. A step that needs your OK is printed on it in pink.
-/// It grows with the job, then scrolls inside the screen it is on.
+/// It grows with the job, then scrolls inside the screen it is on. By itself
+/// only its first line shows (StripView, the small bar); a click opens it.
 struct ReceiptView: View {
     /// The slot it prints from; the paper is a little narrower.
     static let width: CGFloat = 340
@@ -24,8 +25,6 @@ struct ReceiptView: View {
     /// The tallest the receipt may be on its screen (`CommandBox.maxHeight`);
     /// nil for `--shot` renders.
     var maximumHeight: CGFloat?
-    /// Its size, for the panel that holds it.
-    var onSize: (CGSize) -> Void = { _ in }
 
     @ViewState private var activityHeight: CGFloat = 0
     // Copied from the overlay model when they change. Observing the model
@@ -48,15 +47,13 @@ struct ReceiptView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            slot
+            ReceiptSlot()
             paper.padding(.horizontal, 7)
         }
         .frame(width: Self.width)
         .frame(maxHeight: maximumHeight.map { $0 - Self.margin })
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Self.margin)
-        .padding(.bottom, Self.margin)
-        .onGeometryChange(for: CGSize.self, of: { $0.size }) { onSize($0) }
+        .slipMargins()
         .onReceive(buddy.$confirm.removeDuplicates()) { confirm = $0 }
         .onReceive(buddy.$bubble.removeDuplicates()) { b in
             guard let b else { return }
@@ -69,15 +66,6 @@ struct ReceiptView: View {
         .onChange(of: state.current?.id) { _, id in
             if id != nil { said = nil }  // a new job starts with a clean slip
         }
-    }
-
-    /// The dark slot under the menu bar that the paper comes out of.
-    private var slot: some View {
-        RoundedRectangle(cornerRadius: 3, style: .continuous)
-            .fill(P.stratos)
-            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(P.hairline, lineWidth: 0.5))
-            .frame(height: 7)
-            .accessibilityHidden(true)
     }
 
     private var paper: some View {
@@ -96,15 +84,10 @@ struct ReceiptView: View {
                 activity
             }
             // Outside the scroll: the OK must never be scrolled out of sight.
-            if let c = confirm { okBlock(c).padding(.horizontal, 8).padding(.bottom, 10) }
+            if let c = confirm { OKBlock(state: state, confirm: c).padding(.horizontal, 8).padding(.bottom, 10) }
             footer.padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
         }
-        .padding(.bottom, ReceiptEdge.depth)
-        .background(
-            ReceiptEdge().fill(P.surface)
-                .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
-        )
-        .overlay(ReceiptEdge().stroke(P.hairline, lineWidth: 0.5))
+        .slip()
     }
 
     // MARK: - Top
@@ -126,16 +109,7 @@ struct ReceiptView: View {
                         .foregroundStyle(P.ink3)
                     Spacer()
                     Text(Self.elapsed(t.duration)).font(T.ticket.monospacedDigit()).foregroundStyle(P.ink2)
-                    Button { state.stop() } label: {
-                        Text("Stop").font(T.label).foregroundStyle(P.cutaway)
-                            .padding(.horizontal, 7).frame(height: 20)
-                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(P.cutaway.opacity(0.45), lineWidth: 0.75))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(state.listening ? "Stop this job and keep listening. Saying \u{201C}stop\u{201D} does the same."
-                          : "Stop this job. Esc twice works from any app.")
-                    .accessibilityLabel("Stop job")
+                    StopButton(state: state)
                     CloseButton(help: "Close. The job goes on.", action: close)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
@@ -403,39 +377,6 @@ struct ReceiptView: View {
         }
     }
 
-    /// The pink OK. "Send it" when the step sends something, else "Go ahead".
-    /// Hovering pauses the countdown; no answer in time means no.
-    private func okBlock(_ c: BuddyModel.Confirm) -> some View {
-        let yes = Self.okTitle(c.summary)
-        let how = state.listening ? "Just say \u{201C}yes\u{201D} or \u{201C}no\u{201D}." : "Nothing happens until you press \(yes)."
-        return TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let left = Int(c.remaining(at: BuddyModel.now).rounded(.up))
-            VStack(alignment: .leading, spacing: 9) {
-                Text("NEEDS YOUR OK").font(T.formLabel).tracking(0.9).foregroundStyle(Paper.onPink2)
-                Text(c.summary).font(Theme.Fonts.ticket(size: 13.5, bold: true)).foregroundStyle(Paper.onPink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                HStack(spacing: 8) {
-                    Button(yes) { buddy.answerConfirm(true) }.buttonStyle(PaperButton(filled: true))
-                    Button("Stop") { buddy.answerConfirm(false) }.buttonStyle(PaperButton(filled: false))
-                        .frame(width: 86)
-                }
-                Text(c.hoverStart != nil
-                     ? "Paused while you read. Nothing happens until you choose."
-                     : "\(how) No answer in \(left) s means no.")
-                    .font(T.caption).foregroundStyle(Paper.onPink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(P.pinkCopy))
-            .contentShape(Rectangle())
-            .onHover { buddy.hoverConfirm($0) }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Needs your OK: \(c.summary)")
-        }
-    }
-
     /// The latest answer in words: copy it, or type it into the field you were in.
     private func answerCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -650,23 +591,34 @@ struct CloseButton: View {
     }
 }
 
-/// When the receipt may open by itself. Closed during a job, it stays away
-/// until that job needs an OK or ends. Pure.
+/// When the small bar may show itself. Closed during a job, it stays away
+/// until that job needs an OK or ends. Closed with its X while people just
+/// talk, it stays away until something said is acted on. Pure.
 struct ReceiptManners: Equatable {
-    enum Reason { case asked, newJob, needsOK, finished, heard, answer }
+    /// `words`: someone talks, and it may not be meant for the app.
+    enum Reason { case asked, newJob, needsOK, finished, heard, answer, words }
 
     private(set) var putAway = false
+    private(set) var hideWords = false
 
-    /// The user closed it.
-    mutating func closed(jobRunning: Bool) { putAway = jobRunning }
+    /// The user closed it. `byX`: with the X, not by clicking somewhere else.
+    mutating func closed(jobRunning: Bool, byX: Bool = false) {
+        putAway = jobRunning
+        hideWords = byX && !jobRunning
+    }
 
     mutating func opens(for why: Reason) -> Bool {
         switch why {
         case .asked, .newJob, .finished:
             putAway = false
+            hideWords = false
             return true
         case .needsOK: return true
-        case .heard, .answer: return !putAway
+        case .heard:
+            if !putAway { hideWords = false }
+            return !putAway
+        case .answer: return !putAway
+        case .words: return !putAway && !hideWords
         }
     }
 
@@ -695,11 +647,12 @@ extension AppState {
 
 // MARK: - The panel
 
-/// Holds the receipt in a borderless panel under the menu-bar icon. It never
-/// makes Work For Me the active app, so the app you are in keeps its focus
-/// while the job works in it. It shows itself when a job starts, when a step
-/// needs your OK, and when there is an answer; it goes away a few seconds
-/// after the job ends, unless you opened it yourself or the pointer is on it.
+/// Holds the small bar and the receipt in one borderless panel under the
+/// menu-bar icon. It never makes Work For Me the active app, so the app you
+/// are in keeps its focus while the job works in it. The bar shows itself when
+/// you talk, when a job starts, when a step needs your OK, and when there is
+/// an answer; it goes away a few seconds after the job ends. The whole receipt
+/// opens only when you click the bar, or from the icon's menu.
 final class ReceiptController {
     let state: AppState
     weak var statusItem: NSStatusItem?
@@ -707,13 +660,10 @@ final class ReceiptController {
     var openSettings: (SettingsView.Pane) -> Void = { _ in }
     var newJob: () -> Void = {}
     private var panel: ReceiptPanel?
-    private var host: NSHostingView<ReceiptView>?
-    private var size = CGSize(width: ReceiptView.panelWidth, height: 200)
-    /// Opened from the icon's menu: stays until you close it or click elsewhere.
-    private(set) var pinned = false
+    private var host: SlipHost?
+    private let mode = SlipMode()
+    private var size = CGSize(width: ReceiptView.panelWidth, height: 60)
     private(set) var manners = ReceiptManners()
-    /// The user closed the receipt on this answer: it no longer keeps it open.
-    private var answerSeen = false
     /// What went wrong stays at least until then.
     private var keepUntil = Date.distantPast
     private var hideWork: DispatchWorkItem?
@@ -742,7 +692,6 @@ final class ReceiptController {
             },
             state.$answer.dropFirst().receive(on: RunLoop.main).sink { [weak self] text in
                 guard let self, let text else { return }
-                self.answerSeen = false
                 self.show(for: .answer)
                 if self.state.answerIsProblem {
                     let seconds = ReceiptManners.readingTime(text)
@@ -755,24 +704,37 @@ final class ReceiptController {
                 self.show(for: .answer)
                 self.hideSoon(after: 8)
             },
+            // Your words while you talk. Words that lead to nothing go away again.
+            state.$words.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] words in
+                guard let self else { return }
+                if words != nil {
+                    self.show(for: .words)
+                    self.hideSoon(after: 4)
+                } else if self.state.heard == nil {
+                    self.hideSoon(after: 1.5)
+                }
+            },
         ]
     }
 
     var isVisible: Bool { panel?.isVisible ?? false }
+    /// All of the receipt, not only the bar: you opened it, so it stays until
+    /// you close it or click elsewhere.
+    var isOpen: Bool { isVisible && mode.isOpen }
 
-    /// Open by itself, unless you put it away.
+    /// Show itself, unless you put it away.
     func show(for why: ReceiptManners.Reason) {
-        if manners.opens(for: why) { open() }
+        if manners.opens(for: why) { bringUp() }
     }
 
-    /// Opened by you, from the icon's menu.
+    /// Opened by you: a click on the bar, or the icon's menu.
     func pin() {
         _ = manners.opens(for: .asked)
-        pinned = true
-        open()
+        setOpen(true)
+        bringUp()
     }
 
-    private func open() {
+    private func bringUp() {
         hideWork?.cancel()
         hideWork = nil
         let p = panel ?? makePanel()
@@ -781,16 +743,28 @@ final class ReceiptController {
         watchClicks(true)
     }
 
+    private func setOpen(_ whole: Bool) {
+        guard mode.isOpen != whole else { return }
+        mode.isOpen = whole
+        guard let host else { return }
+        host.layoutSubtreeIfNeeded()
+        // Its new size at once, so it never shows cut off or in the middle of
+        // the old one.
+        let fit = host.fittingSize
+        if fit.width > 0, fit.height > 0 { resize(to: fit) }
+    }
+
     private func hide() {
         hideWork?.cancel()
         hideWork = nil
-        pinned = false
         watchClicks(false)
         panel?.orderOut(nil)
+        setOpen(false)
         clearProblem()
+        state.slipIsAway()
     }
 
-    /// What went wrong is over once the receipt is away; an answer waits for you.
+    /// What went wrong is over once it is away; an answer waits for you.
     private func clearProblem() {
         keepUntil = .distantPast
         if state.answerIsProblem { state.answer = nil }
@@ -798,18 +772,30 @@ final class ReceiptController {
         if model.state == .error, state.current == nil { model.set(state: state.listening ? .listening : .idle) }
     }
 
-    /// You closed it: the X, a click elsewhere, or another window of the app.
-    /// A running job goes on, and the receipt comes back only when the job
-    /// needs your OK or ends. `done`: the X, so a read answer goes too.
+    /// Away: the X (`done`, so a read answer goes too), or another window of
+    /// the app. A running job goes on, and the bar comes back only when the job
+    /// needs your OK or ends.
     func close(done: Bool = false) {
-        manners.closed(jobRunning: state.current != nil)
-        answerSeen = true
+        manners.closed(jobRunning: state.current != nil, byX: done)
+        state.answerSeen = true
         if done, state.current == nil { state.answer = nil }
         hide()
     }
 
+    /// You clicked somewhere else. While a job runs, the bar stays and an open
+    /// receipt folds back into it; else it goes away.
+    func stepAside() {
+        guard state.overlay.model.confirm == nil else { return }
+        if state.current != nil {
+            setOpen(false)
+        } else if isOpen || state.words == nil {
+            close()
+        }
+    }
+
     /// Away a few seconds after the job ends: never while it needs you, while
-    /// there is an answer to read, when you opened it, or while the pointer is on it.
+    /// you talk, while there is an answer to read, when you opened it, or while
+    /// the pointer is on it.
     func hideSoon(after seconds: Double = 5) {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -818,16 +804,19 @@ final class ReceiptController {
                 self.hideSoon(after: 2)
                 return
             }
+            if self.state.speaking, self.state.words != nil {
+                self.hideSoon(after: 2)
+                return
+            }
             self.clearProblem()  // also from a receipt that stays
-            guard !self.pinned, self.state.current == nil, self.state.answer == nil || self.answerSeen else { return }
+            guard !self.mode.isOpen, self.state.current == nil, self.state.answer == nil || self.state.answerSeen else { return }
             self.hide()
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(seconds, keepUntil.timeIntervalSinceNow), execute: work)
     }
 
-    /// A click anywhere else closes it, like a menu, unless it waits for your
-    /// OK. Work For Me's own clicks do not count.
+    /// Work For Me's own clicks do not count, nor one on the icon.
     private func watchClicks(_ on: Bool) {
         if !on {
             clickMonitors.forEach { NSEvent.removeMonitor($0) }
@@ -838,10 +827,10 @@ final class ReceiptController {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let other = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] e in
             guard let self, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != WorkForMe.eventTag, !self.onIcon else { return }
-            self.clickedElsewhere()
+            self.stepAside()
         }) { clickMonitors.append(other) }
         if let own = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { [weak self] e in
-            if let self, let w = e.window, w !== self.panel, !self.onIcon { self.clickedElsewhere() }
+            if let self, let w = e.window, w !== self.panel, !self.onIcon { self.stepAside() }
             return e
         }) { clickMonitors.append(own) }
     }
@@ -851,19 +840,15 @@ final class ReceiptController {
         statusItem?.button?.window?.frame.contains(NSEvent.mouseLocation) ?? false
     }
 
-    private func clickedElsewhere() {
-        if state.overlay.model.confirm == nil { close() }
-    }
-
     private func makePanel() -> ReceiptPanel {
         let p = ReceiptPanel()
-        let view = ReceiptView(state: state, openJobs: { [weak self] tab in self?.close(); self?.openJobs(tab) },
-                               openSettings: { [weak self] pane in self?.close(); self?.openSettings(pane) },
-                               newJob: { [weak self] in self?.newJob() },
-                               close: { [weak self] in self?.close(done: true) },
-                               maximumHeight: maxHeight(on: screen()),
-                               onSize: { [weak self] s in self?.resize(to: s) })
-        let h = NSHostingView(rootView: view)
+        let bar = StripView(state: state, expand: { [weak self] in self?.pin() }, close: { [weak self] in self?.close(done: true) })
+        let receipt = ReceiptView(state: state, openJobs: { [weak self] tab in self?.close(); self?.openJobs(tab) },
+                                  openSettings: { [weak self] pane in self?.close(); self?.openSettings(pane) },
+                                  newJob: { [weak self] in self?.newJob() },
+                                  close: { [weak self] in self?.close(done: true) },
+                                  maximumHeight: maxHeight(on: screen()))
+        let h = SlipHost(rootView: SlipView(mode: mode, bar: bar, receipt: receipt, onSize: { [weak self] s in self?.resize(to: s) }))
         h.sizingOptions = []
         let fit = h.fittingSize
         if fit.width > 0, fit.height > 0 { size = fit }
@@ -908,8 +893,8 @@ final class ReceiptController {
         }
         frame = CommandBox.clamped(frame, to: CGRect(x: v.minX, y: v.minY, width: v.width, height: v.height + 2))
         if p.frame != frame { p.setFrame(frame, display: true) }
-        if var view = host?.rootView, view.maximumHeight != maxHeight(on: screen) {
-            view.maximumHeight = maxHeight(on: screen)
+        if var view = host?.rootView, view.receipt.maximumHeight != maxHeight(on: screen) {
+            view.receipt.maximumHeight = maxHeight(on: screen)
             host?.rootView = view
         }
     }
@@ -928,7 +913,7 @@ final class ReceiptController {
 /// the app the job is working in.
 final class ReceiptPanel: NSPanel {
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: ReceiptView.panelWidth, height: 200),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: ReceiptView.panelWidth, height: 60),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar
         isOpaque = false
