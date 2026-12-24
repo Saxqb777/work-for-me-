@@ -23,6 +23,8 @@ final class RealMacCheck: MacCheckWork {
     private var realAccess: ((@escaping (Bool) -> Void) -> Void)?
     private var wasOn = false
     private var wasOpen = false
+    /// Calculator did not run before, not even hidden: the check closes it again.
+    private var mayQuit = false
     private var play: SampleMic?
     private var openAt: Double?
     private var before: Set<String> = []
@@ -53,6 +55,7 @@ final class RealMacCheck: MacCheckWork {
         wasOn = state.listening
         if wasOn { state.switchOff() }
         wasOpen = calculatorIsOpen()
+        mayQuit = NSRunningApplication.runningApplications(withBundleIdentifier: Self.calculator).isEmpty
     }
 
     func tidy() async {
@@ -63,7 +66,7 @@ final class RealMacCheck: MacCheckWork {
             while state.current != nil, now < end { await Task.detached { try? await Task.sleep(nanoseconds: 20_000_000) }.value }
         }
         closeSample()
-        if !wasOpen { NSRunningApplication.runningApplications(withBundleIdentifier: Self.calculator).forEach { $0.terminate() } }
+        if mayQuit { NSRunningApplication.runningApplications(withBundleIdentifier: Self.calculator).forEach { $0.terminate() } }
         state.answer = nil
         state.checking = false
         if wasOn { state.switchOn() }
@@ -243,7 +246,10 @@ final class RealMacCheck: MacCheckWork {
 
     private func calculatorShows(_ number: String) -> Bool {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.calculator).first else { return false }
-        return AXNode.application(pid: app.processIdentifier).first(maxNodes: 600) { Self.shows($0.value, number) } != nil
+        // Its windows only: the menus alone have hundreds of items.
+        return AXNode.application(pid: app.processIdentifier).windows.contains { w in
+            w.first(maxNodes: 600) { Self.shows($0.value, number) } != nil
+        }
     }
 
     /// Calculator puts invisible direction marks around its numbers.
